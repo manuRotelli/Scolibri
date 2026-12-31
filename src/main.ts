@@ -57,6 +57,8 @@ function demanderPin(): Promise<string | null> {
 
 // ---------- Connexion ----------
 
+const ANDROID = /Android/.test(navigator.userAgent);
+
 function afficherConnexion(): void {
   app.innerHTML = `<main class="connexion">
     <h1>Scolibri</h1><p>Les résultats, les cours et les documents Pronote de vos enfants.</p>
@@ -69,9 +71,10 @@ function afficherConnexion(): void {
       : `<div class="carte">
         <ol><li>Sur un ordinateur, ouvrez Pronote${lienEtablissement() ? ` : ${lienEtablissement()}` : " depuis l'ENT"}.</li>
           <li>En haut de la page, cliquez sur l'icône de QR code près de votre nom et choisissez un code à 4 chiffres.</li>
-          <li>Faites une capture du QR code, puis ajoutez-la ici.</li></ol>
-        <label class="depot" id="depot"><input type="file" accept="image/*" id="image" ${occupe ? "disabled" : ""} />
-          <strong>${occupe ? "Un instant…" : "Choisir l'image du QR code"}</strong><small>Vous pouvez aussi la déposer ou la coller ici (Ctrl + V).</small></label></div>
+          <li>${ANDROID ? "Photographiez le QR code affiché à l'écran, bien de face." : "Faites une capture du QR code, puis ajoutez-la ici."}</li></ol>
+        ${ANDROID ? `<label class="depot"><input type="file" accept="image/*" capture="environment" data-image ${occupe ? "disabled" : ""} /><strong>${occupe ? "Un instant…" : "Photographier le QR code"}</strong></label>` : ""}
+        <label class="depot" id="depot"><input type="file" accept="image/*" data-image ${occupe ? "disabled" : ""} />
+          <strong>${occupe ? "Un instant…" : "Choisir l'image du QR code"}</strong>${ANDROID ? "<small>Si vous avez déjà une photo ou une capture.</small>" : "<small>Vous pouvez aussi la déposer ou la coller ici (Ctrl + V).</small>"}</label></div>
         <button class="lien" data-action="demo" ${occupe ? "disabled" : ""}>Essayer avec le site de démonstration</button>`}
     <small>Votre accès reste sur cet appareil, dans le stockage sécurisé du système.</small></main>`;
   app.querySelector<HTMLInputElement>("input[name=pin]")?.focus();
@@ -313,7 +316,7 @@ document.addEventListener("input", (ev) => {
 
 document.addEventListener("change", (ev) => {
   const champ = ev.target as HTMLInputElement;
-  if (champ.id === "image" && champ.files?.[0]) void recevoirImage(champ.files[0]);
+  if (champ.dataset.image !== undefined && champ.files?.[0]) void recevoirImage(champ.files[0]);
   // Une saisie refusée laisse la place à la dernière valeur enregistrée.
   if (champ.getAttribute("aria-invalid") === "true") {
     const { reglage, matiere } = champ.dataset;

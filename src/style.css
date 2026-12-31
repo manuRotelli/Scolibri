@@ -98,6 +98,7 @@ summary { display: flex; justify-content: space-between; align-items: center; ga
 .connexion ol { margin: 0 0 1rem; padding-left: 1.2rem; }
 .connexion li { margin-bottom: 0.4rem; }
 .depot { position: relative; display: grid; gap: 0.2rem; padding: 1.4rem; text-align: center; border: 2px dashed var(--accent); border-radius: 12px; cursor: pointer; }
+.depot + .depot { margin-top: 0.7rem; }
 .depot strong { color: var(--accent); }
 .depot input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .depot:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }

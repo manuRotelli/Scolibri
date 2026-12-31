@@ -41,6 +41,18 @@ npm run test:demo      # protocole, sur le site de démonstration public
 npm run tauri build    # installateur Windows
 ```
 
+### Android
+
+Prérequis supplémentaires : un JDK 17 ou plus récent, le SDK Android (plateforme 37, build-tools 36), le NDK 29 et la cible Rust
+`aarch64-linux-android`, avec les variables `JAVA_HOME`, `ANDROID_HOME` et `NDK_HOME`.
+
+```sh
+npm run tauri android build -- --apk --target aarch64
+```
+
+L'APK est signé si `src-tauri/gen/android/keystore.properties` existe. Ce fichier, jamais versionné, contient `storeFile`, `keyAlias` et
+`password`. Une mise à jour doit être signée avec la même clé que la version installée.
+
 | Fichier | Rôle |
 |---|---|
 | `src/pronote.ts` | Corrections apportées à Pawnote pour Pronote 2026 |
@@ -49,6 +61,7 @@ npm run tauri build    # installateur Windows
 | `src/recompenses.ts` | Règles et calcul des récompenses |
 | `src/vues.ts`, `src/main.ts` | Interface |
 | `src-tauri/src` | Relais réseau et coffre du jeton |
+| `src-tauri/gen/android` | Projet Android |
 | `etape1-validation` | Script de validation en ligne de commande |
 
 ## Licence

@@ -1,4 +1,5 @@
-//! Jeton de connexion, conservé dans le Gestionnaire d'identification de Windows.
+//! Jeton de connexion, conservé dans le Gestionnaire d'identification de Windows,
+//! ou chiffré par une clé du Keystore sur Android.
 const NOM: &str = "session";
 
 #[cfg(windows)]
@@ -57,6 +58,44 @@ mod natif {
         assert_eq!(lire(nom).unwrap().as_deref(), Some("nouveau"));
         assert_eq!(lire_dans(ANCIEN_SERVICE, nom).unwrap(), None);
         effacer(nom).unwrap();
+    }
+}
+
+#[cfg(target_os = "android")]
+mod natif {
+    use keyring_core::{Entry, Error};
+    use std::sync::OnceLock;
+
+    const SERVICE: &str = "fr.scolibri.app";
+
+    fn entree(nom: &str) -> Result<Entry, String> {
+        static PRET: OnceLock<Result<(), String>> = OnceLock::new();
+        PRET.get_or_init(|| {
+            let coffre = android_native_keyring_store::Store::new().map_err(|e| e.to_string())?;
+            keyring_core::set_default_store(coffre);
+            Ok(())
+        })
+        .clone()?;
+        Entry::new(SERVICE, nom).map_err(|e| e.to_string())
+    }
+
+    pub fn lire(nom: &str) -> Result<Option<String>, String> {
+        match entree(nom)?.get_password() {
+            Ok(valeur) => Ok(Some(valeur)),
+            Err(Error::NoEntry) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    pub fn ecrire(nom: &str, valeur: &str) -> Result<(), String> {
+        entree(nom)?.set_password(valeur).map_err(|e| e.to_string())
+    }
+
+    pub fn effacer(nom: &str) -> Result<(), String> {
+        match entree(nom)?.delete_credential() {
+            Ok(()) | Err(Error::NoEntry) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
     }
 }
 
