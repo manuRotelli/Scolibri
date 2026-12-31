@@ -5,7 +5,7 @@
 //     retire un caractère sur deux, d'où une fausse erreur « identifiants incorrects ».
 import forge from "node-forge";
 import {
-  AccountKind, createSessionHandle, loginCredentials, loginQrCode, loginToken,
+  AccountKind, createSessionHandle, loginCredentials, loginQrCode, loginToken, presence,
   type RefreshInformation, type SessionHandle,
 } from "pawnote";
 
@@ -66,6 +66,8 @@ export class Pronote {
   private secret = ""; // mot de passe ou jeton de la connexion en cours
   private defi?: { cle: string; clePawnote: string; reponse: string };
 
+  private detour?: { id: string; onglet: number; data: object; reponse?: any };
+
   constructor(private transport: Transport) {
     this.session = createSessionHandle(async (options) => {
       const { url, method = "GET", headers = {}, content } = options as {
@@ -94,6 +96,26 @@ export class Pronote {
     return loginQrCode(this.session, { deviceUUID, pin, qr });
   }
 
+  /**
+   * Interroge une page que Pawnote ne connaît pas ou décode incomplètement : sa requête de présence,
+   * qui gère déjà numérotation, file d'attente et erreurs, est remplacée au moment de l'envoi.
+   */
+  async appeler(id: string, onglet: number, data: object): Promise<any> {
+    const detour: NonNullable<Pronote["detour"]> = { id, onglet, data };
+    this.detour = detour;
+    try { await presence(this.session); }
+    finally { this.detour = undefined; }
+    if (!detour.reponse) throw new Error("Réponse inattendue de Pronote.");
+    return detour.reponse;
+  }
+
+  /** Adresse d'une pièce jointe, valable pendant cette session. */
+  adresseFichier(id: string, nom: string): string {
+    const { url, id: session, aesKey, aesIV } = this.session.information;
+    const cle = chiffrer(util.encodeUtf8(JSON.stringify({ N: id, Actif: true })), aesKey, aesIV);
+    return `${url}/FichiersExternes/${cle}/${encodeURIComponent(nom)}?Session=${session}`;
+  }
+
   private async envoyer(url: string, methode: string, enTetes: Record<string, string>, contenu?: string) {
     const entetes: Record<string, string> = {};
     for (const [nom, valeur] of Object.entries(enTetes)) entetes[nom.toLowerCase()] = valeur;
@@ -104,6 +126,10 @@ export class Pronote {
     let corps = contenu;
     if (methode === "POST" && corps) {
       requete = JSON.parse(corps);
+      if (this.detour) {
+        requete.id = this.detour.id;
+        requete.dataSec = { Signature: { onglet: this.detour.onglet }, data: this.detour.data };
+      }
       this.completer(requete);
       corps = JSON.stringify(requete);
     }
@@ -116,6 +142,9 @@ export class Pronote {
     }
 
     let texte = reponse.corps;
+    if (this.detour) {
+      try { this.detour.reponse = JSON.parse(texte).dataSec?.data; } catch { /* Pawnote signale l'erreur du serveur */ }
+    }
     if (methode === "GET") texte = texte.replace(/\)\s*;\s*\}\s*catch/g, ")}catch");
     if (requete?.id === "Identification" || requete?.id === "Authentification") {
       const json = JSON.parse(texte);

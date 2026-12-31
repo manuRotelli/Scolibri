@@ -1,11 +1,11 @@
 import DOMPurify from "dompurify";
 import {
-  bilanPeriode, documents, evolutionMoyenne, matierePrincipale,
-  type Cours, type Devoir, type Dossier, type EvaluationCompetences, type Fichier, type Note, type Valeur,
+  bilanPeriode, colonnes, documents, evolutionMoyenne, lundiDe, matierePrincipale,
+  type Cours, type Creneau, type Devoir, type Dossier, type EntreeCarnet, type EvaluationCompetences, type Evenement, type Fichier, type Note, type Valeur,
 } from "./modele.ts";
 
-export type Onglet = "accueil" | "notes" | "cours" | "travail" | "documents";
-export interface Filtres { periode: string; recherche: string; passes: boolean; demo: boolean }
+export type Onglet = "accueil" | "notes" | "emploi" | "cours" | "travail" | "agenda" | "carnet" | "documents";
+export interface Filtres { periode: string; recherche: string; passes: boolean; carnet: string; courbe: boolean; semaine: number; jour: number; demo: boolean }
 
 const ENTITES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const e = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITES[c]);
@@ -136,16 +136,16 @@ export function periodeAffichee(d: Dossier, choisie: string): string {
 }
 const periodesDisponibles = (d: Dossier) => [...new Set([...d.periodes.map((p) => p.nom), ...d.evaluations.map((x) => x.periode)])];
 
-function carteEvolution(d: Dossier): string {
+function carteEvolution(d: Dossier, ouverte: boolean): string {
   const segments = evolutionMoyenne(d);
   const points = segments.flatMap((s) => s.points.map((p) => ({ ...p, periode: s.nom })));
   if (points.length < 2) return "";
-  return `<section class="carte evolution"><h2>Évolution de la moyenne générale sur l'année</h2>
+  return `<details class="carte evolution" id="evolution" ${ouverte ? "open" : ""}><summary><h2>Évolution de la moyenne générale sur l'année</h2></summary>
     <small>Recalculée par Cartable après chaque note, sur 20. Le calcul recommence à chaque période.</small>
     <div id="courbe"></div>
     <details><summary>Voir les valeurs</summary><table><thead><tr><th>Date</th><th>Période</th><th>Moyenne</th></tr></thead>
       <tbody>${points.map((p) => `<tr><td>${e(new Date(p.date).toLocaleDateString("fr-FR"))}</td><td>${e(p.periode)}</td><td>${nombre(p.moyenne)}</td></tr>`).join("")}</tbody></table></details>
-  </section>`;
+  </details>`;
 }
 
 function notes(d: Dossier, f: Filtres): string {
@@ -172,7 +172,7 @@ function notes(d: Dossier, f: Filtres): string {
     contenu += `${periode ? `<h2 class="titre">Compétences</h2>` : ""}${matieres.map((m) => `<article class="carte"><header><h3>${e(m)}</h3></header>
       ${evaluations.filter((x) => matierePrincipale(x.matiere) === m).map(ligneEvaluation(d, false)).join("")}</article>`).join("")}`;
   }
-  return carteEvolution(d) + choix + contenu;
+  return carteEvolution(d, f.courbe) + choix + contenu;
 }
 
 const brut = (html: string) => html.replace(/<[^>]*>/g, " ");
@@ -206,6 +206,121 @@ function travail(d: Dossier, f: Filtres): string {
     ${f.passes ? plusAncien(d) : ""}`;
 }
 
+const absente = (d: Dossier, rubrique: string, nom: string) => vide(d.indisponibles?.includes(rubrique)
+  ? `Pronote n'a pas pu fournir ${nom}. Réessayez avec « Actualiser ».`
+  : `Aucune donnée. Appuyez sur « Actualiser » ; si rien n'apparaît, l'établissement ne publie pas ${nom}.`);
+const perimee = (d: Dossier, rubrique: string) => d.indisponibles?.includes(rubrique)
+  ? `<p class="erreur">Cette rubrique n'a pas pu être mise à jour. Les informations affichées peuvent être anciennes.</p>` : "";
+const lignes = (texte: string) => texteRiche(texte.replace(/\r?\n/g, "<br>"));
+
+export function horaire(x: Evenement): string {
+  const heure = (d: number) => new Date(d).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const jourCourt = (d: number) => new Date(d).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "long" });
+  if (debutJour(x.date) !== debutJour(x.fin))
+    return x.journee ? `Jusqu'au ${jourCourt(x.fin)}` : `De ${heure(x.date)} jusqu'au ${jourCourt(x.fin)} à ${heure(x.fin)}`;
+  if (x.journee) return "Toute la journée";
+  return x.fin > x.date ? `${heure(x.date)} – ${heure(x.fin)}` : heure(x.date);
+}
+
+const carteEvenement = (d: Dossier) => (x: Evenement) => `
+  <article class="carte">
+    <header><h3>${e(x.titre)}</h3>${pastille(d, x.cle)}</header>
+    <small>${e([horaire(x), ...x.precisions].join(" · "))}</small>
+    ${x.description ? `<div class="texte">${lignes(x.description)}</div>` : ""}${listeFichiers(x.fichiers)}
+  </article>`;
+
+function agenda(d: Dossier, f: Filtres): string {
+  if (!d.agenda) return absente(d, "agenda", "l'agenda");
+  const aujourdhui = debutJour(Date.now());
+  const liste = d.agenda.filter((x) => f.passes ? x.fin < aujourdhui : x.fin >= aujourdhui)
+    .filter((x) => correspond(f.recherche, x.titre, brut(x.description), ...x.precisions));
+  if (f.passes) liste.reverse();
+  return `${perimee(d, "agenda")}<div class="choix" role="group" aria-label="Dates">
+      <button data-passes="" aria-pressed="${!f.passes}">À venir</button><button data-passes="1" aria-pressed="${f.passes}">Passé</button></div>
+    ${champ(f, "Réunion, sortie, conseil de classe…")}
+    ${liste.length ? parJour(liste, carteEvenement(d)) : vide(f.passes ? "Aucun évènement passé trouvé." : "Aucun évènement à venir.")}`;
+}
+
+/** Semaine demandée ; à défaut celle en cours, ou la suivante quand tous ses cours sont passés. */
+export function semaineAffichee(d: Dossier | undefined, f: Filtres, maintenant = Date.now()): number {
+  if (f.semaine) return f.semaine;
+  const courante = d?.emploi?.[lundiDe(maintenant)];
+  return lundiDe(maintenant, courante && !courante.creneaux.some((c) => c.fin > maintenant) ? 1 : 0);
+}
+
+const heureMinute = (d: number) => new Date(d).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const minutes = (d: number) => new Date(d).getHours() * 60 + new Date(d).getMinutes();
+
+function blocCours({ creneau: c, colonne, sur }: { creneau: Creneau; colonne: number; sur: number }, ouverture: number): string {
+  const lieu = [c.salles.join(", "), c.professeurs.join(", "), c.groupes.join(", ")].filter(Boolean).join(" · ");
+  const etat = [c.statut || (c.annule ? "Annulé" : ""), c.dispense && "Dispensé", c.evaluation && "Évaluation"].filter(Boolean).join(" · ");
+  const heures = `${heureMinute(c.debut)} – ${heureMinute(c.fin)}`;
+  return `<article class="creneau${c.annule ? " annule" : ""}" title="${e([heures, c.titre, etat, lieu, c.note].filter(Boolean).join("\n"))}"
+    style="--haut:${minutes(c.debut) - ouverture};--duree:${Math.round((c.fin - c.debut) / 60_000)};--colonne:${colonne};--sur:${sur};--couleur:${c.couleur || "var(--accent)"}">
+    <small class="heures">${heures}</small><strong>${e(c.titre)}</strong>${etat ? `<span class="etat">${e(etat)}</span>` : ""}
+    ${lieu ? `<small>${e(lieu)}</small>` : ""}${c.note ? `<small class="note-cours">${e(c.note)}</small>` : ""}</article>`;
+}
+
+function emploi(d: Dossier, f: Filtres): string {
+  if (!d.emploi) return absente(d, "emploi", "l'emploi du temps");
+  const lundi = semaineAffichee(d, f);
+  const semaine = d.emploi[lundi];
+  const court = (x: number, options: Intl.DateTimeFormatOptions) => new Date(x).toLocaleDateString("fr-FR", options);
+  const bornes = d.calendrier?.length ? { debut: lundiDe(d.calendrier[0].debut), fin: Math.max(...d.calendrier.map((t) => t.fin)) } : null;
+  const lien = (decalage: number, texte: string, nom: string) => {
+    const cible = lundiDe(lundi, decalage);
+    return `<button data-semaine="${cible}" aria-label="${nom}" ${bornes && (cible < bornes.debut || cible > bornes.fin) ? "disabled" : ""}>${texte}</button>`;
+  };
+  const entete = `${perimee(d, "emploi")}<div class="semaines">${lien(-1, "‹", "Semaine précédente")}
+    <strong>Semaine du ${e(court(lundi, { day: "numeric", month: "long", year: "numeric" }))}</strong>${lien(1, "›", "Semaine suivante")}
+    ${lundi === lundiDe(Date.now()) ? "" : `<button data-semaine="${lundiDe(Date.now())}">Cette semaine</button>`}</div>`;
+  if (!semaine) return entete + vide("Cette semaine n'est pas encore chargée.");
+  const conges = semaine.conges.length ? `<p class="bandeau">${e(semaine.conges.join(", "))}</p>` : "";
+  if (!semaine.creneaux.length) return entete + conges + vide("Aucun cours cette semaine.");
+
+  const samedi = semaine.creneaux.some((c) => new Date(c.debut).getDay() === 6);
+  const jours = Array.from({ length: samedi ? 6 : 5 }, (_, i) => {
+    const x = new Date(lundi);
+    return +new Date(x.getFullYear(), x.getMonth(), x.getDate() + i);
+  });
+  const aujourdhui = debutJour(Date.now());
+  const coursDu = (j: number) => semaine.creneaux.filter((c) => debutJour(c.debut) === j);
+  const choisi = jours.includes(f.jour) ? f.jour
+    : jours.find((j) => j >= aujourdhui && coursDu(j).some((c) => c.fin > Date.now())) ?? jours[0];
+  const ouverture = Math.floor(Math.min(...semaine.creneaux.map((c) => minutes(c.debut))) / 60) * 60;
+  const fermeture = Math.ceil(Math.max(...semaine.creneaux.map((c) => minutes(c.fin))) / 60) * 60;
+  const heures = Array.from({ length: (fermeture - ouverture) / 60 }, (_, i) => `<span style="--haut:${i * 60}">${ouverture / 60 + i} h</span>`).join("");
+  return `${entete}${conges}
+    <div class="choix jours" role="group" aria-label="Jour">${jours.map((j) =>
+      `<button data-jour="${j}" aria-pressed="${j === choisi}">${e(court(j, { weekday: "short", day: "numeric" }))}</button>`).join("")}</div>
+    <div class="grille-semaine" style="--hauteur:${fermeture - ouverture};--jours:${jours.length}">
+      <div class="echelle" aria-hidden="true">${heures}</div>
+      ${jours.map((j) => `<section class="journee${j === choisi ? " choisie" : ""}${j === aujourdhui ? " aujourdhui" : ""}">
+        <h2>${e(court(j, { weekday: "long", day: "numeric" }))}</h2><div class="plage">${colonnes(coursDu(j)).map((x) => blocCours(x, ouverture)).join("")
+          || `<p class="vide">Aucun cours.</p>`}</div></section>`).join("")}
+    </div>`;
+}
+
+const RUBRIQUES = { "": "Tout", absences: "Absences et retards", observations: "Observations", punitions: "Punitions et sanctions", autres: "Autres" };
+const ligneCarnet = (d: Dossier) => (x: EntreeCarnet) => `
+  <article class="carte">
+    <header><h3>${e(!x.titre ? x.genre : x.titre.startsWith(x.genre) ? x.titre : `${x.genre} : ${x.titre}`)}</h3>${pastille(d, x.cle)}</header>
+    ${x.precisions.length ? `<small>${e(x.precisions.join(" · "))}</small>` : ""}
+    ${x.aFaire ? `<p class="a-faire">${e(x.aFaire)}</p>` : ""}
+    ${x.commentaire ? `<div class="texte">${lignes(x.commentaire)}</div>` : ""}
+  </article>`;
+
+function carnet(d: Dossier, f: Filtres): string {
+  const tout = d.carnet;
+  if (!tout) return absente(d, "carnet", "le carnet de correspondance");
+  const presentes = Object.entries(RUBRIQUES).filter(([r]) => !r || tout.some((x) => x.rubrique === r));
+  const choisie = presentes.some(([r]) => r === f.carnet) ? f.carnet : "";
+  const liste = tout.filter((x) => !choisie || x.rubrique === choisie);
+  return perimee(d, "carnet") + (tout.length ? `<div class="choix" role="group" aria-label="Rubrique du carnet">${presentes.map(([r, nom]) =>
+    `<button data-carnet="${r}" aria-pressed="${r === choisie}">${nom} (${r ? tout.filter((x) => x.rubrique === r).length : tout.length})</button>`).join("")}</div>${parJour(liste, ligneCarnet(d))}`
+    : vide("Rien n'est inscrit dans le carnet."));
+}
+
 function tousDocuments(d: Dossier, f: Filtres): string {
   const liste = documents(d).filter((x) => correspond(f.recherche, x.matiere, x.fichier.nom));
   return champ(f, "Matière, nom du fichier…")
@@ -218,7 +333,10 @@ function tousDocuments(d: Dossier, f: Filtres): string {
 export const VUES: Record<Onglet, { titre: string; icone: string; rendu: (d: Dossier, f: Filtres) => string }> = {
   accueil: { titre: "Accueil", icone: "M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10", rendu: accueil },
   notes: { titre: "Résultats", icone: "M4 20V10M10 20V4M16 20v-7M22 20H2", rendu: notes },
+  emploi: { titre: "Emploi du temps", icone: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2", rendu: emploi },
   cours: { titre: "Cours", icone: "M4 5h7l1 1 1-1h7v14h-7l-1 1-1-1H4zM12 6v14", rendu: cours },
   travail: { titre: "Travail", icone: "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2", rendu: travail },
+  agenda: { titre: "Agenda", icone: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", rendu: agenda },
+  carnet: { titre: "Carnet", icone: "M6 3h13v18H6zM9 3v18M12 8h4M12 12h4M4 7h3M4 12h3M4 17h3", rendu: carnet },
   documents: { titre: "Documents", icone: "M6 3h8l4 4v14H6zM14 3v4h4", rendu: tousDocuments },
 };

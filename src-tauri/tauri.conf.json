@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Cartable",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "fr.cartable.app",
   "build": {
     "beforeDevCommand": "npm run dev",

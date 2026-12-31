@@ -1,11 +1,11 @@
 import {
-  assignmentsFromWeek, evaluations, finishLoginManually, gradesOverview, presence, resourcesFromWeek,
+  assignmentsFromWeek, evaluations, finishLoginManually, gradesOverview, parseTimetable, presence, resourcesFromWeek,
   securityCheckPIN, securitySave, securitySource, SecurityError, PageUnavailableError, SessionExpiredError, TabLocation,
-  translateToWeekNumber, use, type RefreshInformation, type SessionHandle, type UserResource,
+  timetableFromWeek, translateToWeekNumber, use, type RefreshInformation, type SessionHandle, type UserResource,
 } from "pawnote";
 import {
-  convertirCours, convertirDevoirs, convertirEvaluation, convertirPeriode, fusionner, marquerNouveautes,
-  type Dossier, type Fichier, type Terme,
+  convertirAgenda, convertirCarnet, convertirCours, convertirDevoirs, convertirEvaluation, convertirPeriode, convertirSemaine, fusionner,
+  lundiDe, marquerNouveautes, reunirCarnet, type Dossier, type EntreeCarnet, type Evenement, type Fichier, type Semaine, type Terme,
 } from "./modele.ts";
 import { ConnexionRefusee, Pronote, type JetonEnregistre, type QrPronote, type Transport } from "./pronote.ts";
 
@@ -17,6 +17,7 @@ export interface Coffre {
 
 export const DEMO = { url: "https://demo.index-education.net/pronote", identifiant: "demonstration", motDePasse: "pronotevs" };
 const SEMAINES_PAR_LOT = 6;
+const ONGLET_AGENDA = 9;
 
 export class Client {
   private pronote?: Pronote;
@@ -45,7 +46,7 @@ export class Client {
 
   /** Recharge les notes et les dernières semaines ; les semaines plus anciennes viennent du dossier existant. */
   synchroniser(nom: string, ancien?: Dossier): Promise<Dossier> {
-    return this.avecSession(async (s, id) => {
+    return this.avecSession(async (s, id, p) => {
       const enfant = this.choisir(s, nom);
       const maintenant = new Date();
       const semaineDe = semaines(s);
@@ -67,6 +68,27 @@ export class Client {
       const cours = convertirCours(await resourcesFromWeek(s, de, semaine), semaineDe, id);
       const devoirs = convertirDevoirs(await assignmentsFromWeek(s, de, derniere), semaineDe, id);
 
+      // Ces deux rubriques sont secondaires : leur échec ne doit pas priver des notes et des cours.
+      const indisponibles: string[] = [];
+      const facultatif = async <T>(rubrique: string, precedent: T, action: () => Promise<T>): Promise<T> => {
+        try { return await action(); } catch (e) {
+          if (e instanceof SessionExpiredError) throw e;
+          indisponibles.push(rubrique);
+          return precedent;
+        }
+      };
+      const carnet = await facultatif("carnet", ancien?.carnet, () => this.carnet(p, enfant, maintenant));
+      const agenda = await facultatif("agenda", ancien?.agenda, () => this.agenda(p, enfant));
+      const emploi = await facultatif("emploi", ancien?.emploi, async () => {
+        const semainesLues: Record<string, Semaine> = { ...ancien?.emploi };
+        for (const lundi of [lundiDe(+maintenant), lundiDe(+maintenant, 1)]) {
+          const lue = await this.emploi(s, lundi);
+          if (!lue) return undefined;
+          semainesLues[lundi] = lue;
+        }
+        return semainesLues;
+      });
+
       return marquerNouveautes(ancien, {
         version: 1, nom, classe: enfant.className ?? "", maj: Date.now(),
         periodeCourante: enfant.tabs.get(TabLocation.Grades)?.defaultPeriod?.name ?? "",
@@ -76,6 +98,7 @@ export class Client {
         evaluations: [...new Map(evals.map((e) => [e.cle, e])).values()].sort((a, b) => b.date - a.date),
         cours: fusionner(ancien?.cours ?? [], cours, de, semaine).sort((a, b) => b.date - a.date),
         devoirs: fusionner(ancien?.devoirs ?? [], devoirs, de, derniere).sort((a, b) => a.date - b.date),
+        agenda, carnet, emploi, indisponibles,
         nouveautes: {},
       });
     });
@@ -99,10 +122,18 @@ export class Client {
     });
   }
 
+  chargerSemaine(dossier: Dossier, lundi: number): Promise<Dossier> {
+    return this.avecSession(async (s) => {
+      this.choisir(s, dossier.nom);
+      const lue = await this.emploi(s, lundi);
+      return lue ? { ...dossier, emploi: { ...dossier.emploi, [lundi]: lue } } : dossier;
+    });
+  }
+
   /** Adresse utilisable maintenant : celle d'un fichier n'est valable que pendant la session qui l'a fournie. */
   adresse(nom: string, fichier: Fichier): Promise<string> {
     if (fichier.lien) return Promise.resolve(fichier.url);
-    return this.avecSession(async (s, id) => {
+    return this.avecSession(async (s, id, p) => {
       const enfant = this.choisir(s, nom);
       await presence(s); // révèle une session expirée côté serveur
       if (fichier.session === id) return fichier.url;
@@ -113,10 +144,12 @@ export class Client {
         candidats = convertirCours(await resourcesFromWeek(s, source.semaine), semaineDe, id).flatMap((c) => c.contenus.flatMap((x) => x.fichiers));
       else if (source.type === "devoir")
         candidats = convertirDevoirs(await assignmentsFromWeek(s, source.semaine), semaineDe, id).flatMap((d) => d.fichiers);
+      else if (source.type === "agenda")
+        candidats = (await this.agenda(p, enfant) ?? []).flatMap((x) => x.fichiers);
       else {
         const { periode } = source;
-        const p = enfant.tabs.get(TabLocation.Grades)?.periods.find((x) => x.name === periode);
-        if (p) candidats = convertirPeriode(p.name, await gradesOverview(s, p), id).notes.flatMap((n) => n.fichiers);
+        const trimestre = enfant.tabs.get(TabLocation.Grades)?.periods.find((x) => x.name === periode);
+        if (trimestre) candidats = convertirPeriode(trimestre.name, await gradesOverview(s, trimestre), id).notes.flatMap((n) => n.fichiers);
       }
       const trouve = candidats.find((f) => f.cle === fichier.cle)
         ?? candidats.find((f) => f.nom === fichier.nom);
@@ -133,6 +166,40 @@ export class Client {
     });
   }
 
+  /** Une semaine d'emploi du temps, ou rien si l'établissement ne le publie pas. */
+  private async emploi(s: SessionHandle, lundi: number): Promise<Semaine | undefined> {
+    if (!s.user.authorizations.tabs.includes(TabLocation.Timetable)) return undefined;
+    const { firstMonday, lastDate, holidays } = s.instance;
+    if (lundi < lundiDe(+firstMonday) || lundi > +lastDate) return { maj: Date.now(), creneaux: [], conges: [] };
+    const t = await timetableFromWeek(s, semaines(s)(new Date(lundi)));
+    // Un cours annulé reste affiché, sauf si un autre le remplace au même moment.
+    parseTimetable(s, t, { withSuperposedCanceledClasses: false, withCanceledClasses: true, withPlannedClasses: true });
+    return convertirSemaine(t, lundi, holidays);
+  }
+
+  /** Agenda de toute l'année, ou rien si l'établissement ne le publie pas. */
+  private async agenda(p: Pronote, enfant: UserResource): Promise<Evenement[] | undefined> {
+    const { user, information } = p.session;
+    if (!(user.authorizations.tabs as number[]).includes(ONGLET_AGENDA)) return undefined;
+    const brut = await p.appeler("PageAgenda", ONGLET_AGENDA, {
+      avecEventsPasses: true, listeFamillesFiltre: null, uniquementMesEvenements: false, avecRdvPartages: true, AvecListeClasses: false,
+    });
+    return convertirAgenda(brut, enfant.name, user.resources.map((r) => r.name), information.id, (n, nom) => p.adresseFichier(n, nom));
+  }
+
+  private async carnet(p: Pronote, enfant: UserResource, maintenant: Date): Promise<EntreeCarnet[] | undefined> {
+    const onglet = enfant.tabs.get(TabLocation.Notebook);
+    if (!onglet) return undefined;
+    const date = (d: Date) => ({ _T: 7, V: `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} 0:0:0` });
+    const periodes: EntreeCarnet[][] = [];
+    for (const x of onglet.periods.filter((y) => y.startDate <= maintenant)) {
+      periodes.push(convertirCarnet(await p.appeler("PagePresence", TabLocation.Notebook, {
+        periode: { N: x.id, G: x.kind, L: x.name }, DateDebut: date(x.startDate), DateFin: date(x.endDate),
+      })));
+    }
+    return reunirCarnet(periodes);
+  }
+
   private choisir(s: SessionHandle, nom: string): UserResource {
     const enfant = s.user.resources.find((r) => r.name === nom);
     if (!enfant) throw new Error(`${nom} n'est plus rattaché à ce compte.`);
@@ -146,11 +213,11 @@ export class Client {
     return resultat;
   }
 
-  private avecSession<T>(action: (s: SessionHandle, id: number) => Promise<T>): Promise<T> {
+  private avecSession<T>(action: (s: SessionHandle, id: number, p: Pronote) => Promise<T>): Promise<T> {
     return this.enSerie(async () => {
       const reprise = this.pronote;
       const p = reprise ?? await this.reconnecter();
-      const executer = (x: Pronote) => action(x.session, x.session.information.id);
+      const executer = (x: Pronote) => action(x.session, x.session.information.id, x);
       try {
         return await executer(p);
       } catch (e) {

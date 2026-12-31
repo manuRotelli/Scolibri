@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { GradeKind } from "pawnote";
 import {
-  bilanPeriode, convertirCours, convertirDevoirs, documents, evolutionMoyenne, fusionner, marquerNouveautes, moyenneEstimee, valeur,
-  type Dossier, type Note,
+  bilanPeriode, colonnes, convertirAgenda, convertirCarnet, convertirCours, convertirDevoirs, convertirSemaine, documents, evolutionMoyenne, fusionner, lundiDe, marquerNouveautes, moyenneEstimee, reunirCarnet, valeur,
+  type Creneau, type Dossier, type Note,
 } from "../src/modele.ts";
 import { echelle } from "../src/courbe.ts";
 import { lireQr } from "../src/pronote.ts";
@@ -111,7 +111,7 @@ describe("lien de l'établissement", () => {
     vi.stubEnv("VITE_PRONOTE_URL", "https://college.index-education.net/pronote/parent.html");
     vi.resetModules();
     const { VUES } = await import("../src/vues.ts");
-    const rendu = (demo: boolean) => VUES.accueil.rendu(dossier(), { periode: "", recherche: "", passes: false, demo });
+    const rendu = (demo: boolean) => VUES.accueil.rendu(dossier(), { periode: "", recherche: "", passes: false, carnet: "", courbe: false, semaine: 0, jour: 0, demo });
     expect(rendu(false)).toContain('<a href="https://college.index-education.net/pronote/parent.html">college.index-education.net/pronote/parent.html</a>');
     expect(rendu(true)).not.toContain("college");
   });
@@ -143,5 +143,98 @@ describe("évolution de la moyenne", () => {
       expect(min).toBeLessThanOrEqual(Math.min(...valeurs));
       expect(max).toBeGreaterThanOrEqual(Math.max(...valeurs));
     }
+  });
+});
+
+describe("agenda", () => {
+  const d = (V: string) => ({ _T: 7, V });
+  const lire = (ListeEvenements: unknown) => convertirAgenda({ ListeEvenements }, "DURAND Anne", ["DURAND Anne", "DURAND Léo"], 1, (id) => `url:${id}`);
+  it("garde les évènements de l'enfant et ceux de tous, dans l'ordre", async () => {
+    const { horaire } = await import("../src/vues.ts");
+    const evenements = [
+      { L: "Sortie", DateDebut: d("15/03/2027"), DateFin: d("16/03/2027"), journeeEntiere: true, listeEleves: ["Anne", "Léo"] },
+      { L: "Autre enfant", DateDebut: d("01/02/2027"), listeEleves: ["Léo"] },
+      { L: "Réunion", DateDebut: d("14/01/2027 09:00:00"), DateFin: d("14/01/2027 11:00:00"), listeFichiers: { _T: 24, V: [{ L: "plan.pdf", N: "x", G: 1 }] } },
+      { L: "Sans date" },
+    ];
+    const r = lire(evenements);
+    expect(r.map((x) => x.titre)).toEqual(["Réunion", "Sortie"]);
+    expect(r[0].fichiers[0]).toMatchObject({ nom: "plan.pdf", url: "url:x", lien: false });
+    expect(lire({ _T: 24, V: evenements })).toEqual(r);
+    expect(horaire(r[0])).toBe("09:00 – 11:00");
+    expect(horaire(r[1])).toContain("16 mars");
+  });
+});
+
+describe("carnet de correspondance", () => {
+  const d = (V: string) => ({ _T: 7, V });
+  const l = (...V: string[]) => ({ _T: 24, V: V.map((L) => ({ L })) });
+  const brut = { listeAbsences: { _T: 24, V: [
+    { G: 13, dateDebut: d("08/09/2026 08:00:00"), dateFin: d("14/09/2026 18:00:00"), NbrHeures: "25h00", aJustifierParParents: true, listeMotifs: l() },
+    { G: 14, date: d("22/10/2026 08:00:00"), duree: 5, justifie: true, listeMotifs: l("Transport") },
+    { G: 46, L: "Oubli de matériel", genreObservation: 0, date: d("01/10/2026"), commentaire: "Cahier", avecARObservation: true, estLue: false },
+    { G: 46, L: "Félicitations", genreObservation: 2, date: d("02/10/2026"), avecARObservation: true, estLue: true },
+    { G: 42, dateDemande: d("09/09/2026 13:42:37"), dateDebut: d("31/08/2026"), nature: { _T: 24, V: { L: "Avertissement" } }, listeMotifs: l("Dissipation") },
+    { G: 999, L: "Inconnu", date: d("03/10/2026") },
+  ] } };
+  it("reconnaît chaque genre et ce qui reste à faire", () => {
+    const r = convertirCarnet(brut);
+    expect(r.map((x) => [x.rubrique, x.genre, x.titre, x.aFaire])).toEqual([
+      ["absences", "Absence", "", "À justifier dans Pronote"], ["absences", "Retard", "", ""],
+      ["observations", "Défaut de carnet", "Oubli de matériel", "Lecture à confirmer dans Pronote"],
+      ["observations", "Encouragement", "Félicitations", ""], ["punitions", "Sanction", "Avertissement", ""],
+      ["autres", "Autre évènement", "Inconnu", ""],
+    ]);
+    expect(r[0].precisions).toEqual(["jusqu'au 14 septembre", "25h00 de cours", "non justifiée"]);
+    expect(r[1].precisions).toEqual(["5 min", "Transport", "justifié"]);
+    expect(new Date(r[4].date).getMonth()).toBe(8); // date de la décision
+  });
+  it("ne répète pas un évènement présent dans deux périodes", () => {
+    const r = convertirCarnet(brut);
+    expect(reunirCarnet([r, r])).toHaveLength(6);
+  });
+  it("filtre par rubrique et accepte un ancien dossier", async () => {
+    const { VUES } = await import("../src/vues.ts");
+    const f = { periode: "", recherche: "", passes: false, carnet: "observations", courbe: false, semaine: 0, jour: 0, demo: false };
+    const html = VUES.carnet.rendu(dossier({ carnet: convertirCarnet(brut).map((x) => ({ ...x, commentaire: "" })) }), f);
+    expect(html).toContain("Oubli de matériel");
+    expect(html).not.toContain("Avertissement");
+    expect(VUES.carnet.rendu(dossier(), f)).toContain("Aucune donnée");
+    expect(VUES.agenda.rendu(dossier({ indisponibles: ["agenda"] }), f)).toContain("pas pu fournir");
+  });
+  it("ne signale pas comme nouveau le premier contenu récupéré", () => {
+    const carnet = convertirCarnet(brut);
+    expect(marquerNouveautes(dossier(), dossier({ carnet })).nouveautes).toEqual({});
+    expect(Object.keys(marquerNouveautes(dossier({ carnet: carnet.slice(1) }), dossier({ carnet })).nouveautes)).toEqual([carnet[0].cle]);
+  });
+});
+
+describe("emploi du temps", () => {
+  const cr = (debut: number, fin: number) => ({ debut, fin }) as Creneau;
+  it("trouve le lundi, y compris le dimanche et au changement d'heure", () => {
+    expect(lundiDe(+new Date(2027, 0, 10, 23))).toBe(+new Date(2027, 0, 4));
+    expect(lundiDe(+new Date(2027, 2, 24), 1)).toBe(+new Date(2027, 2, 29));
+  });
+  it("place côte à côte les cours simultanés seulement", () => {
+    expect(colonnes([cr(0, 60), cr(0, 120), cr(60, 120), cr(120, 180)]).map((x) => [x.colonne, x.sur]))
+      .toEqual([[0, 2], [1, 2], [0, 2], [0, 1]]);
+  });
+  it("retire les cours des jours fériés et garde les cours annulés", () => {
+    const lecon = (jour: number, plus = {}) => ({
+      is: "lesson", startDate: new Date(2026, 10, jour, 9), endDate: new Date(2026, 10, jour, 10), subject: { name: "MATHS > Oral" },
+      teacherNames: ["X"], classrooms: ["12"], groupNames: [], canceled: false, exempted: false, test: false, backgroundColor: "red;x", ...plus,
+    });
+    const s = convertirSemaine({ classes: [lecon(12, { canceled: true, status: "Prof. absent" }), lecon(11), lecon(10)] } as never, +new Date(2026, 10, 9),
+      [{ id: "1", name: "Armistice", startDate: new Date(2026, 10, 11), endDate: new Date(2026, 10, 11) }, { id: "2", name: "Noël", startDate: new Date(2026, 11, 20), endDate: new Date(2027, 0, 3) }]);
+    expect(s.conges).toEqual(["Armistice"]);
+    expect(s.creneaux.map((c) => [new Date(c.debut).getDate(), c.titre, c.annule, c.statut, c.couleur])).toEqual([[10, "MATHS", false, "", ""], [12, "MATHS", true, "Prof. absent", ""]]);
+  });
+  it("propose la semaine suivante quand les cours sont finis", async () => {
+    const { semaineAffichee } = await import("../src/vues.ts");
+    const samedi = +new Date(2027, 0, 9, 12);
+    const f = { semaine: 0 } as never;
+    const avec = (fin: number) => dossier({ emploi: { [lundiDe(samedi)]: { maj: 0, conges: [], creneaux: [cr(fin - 1, fin)] } } });
+    expect(semaineAffichee(avec(samedi - 1000), f, samedi)).toBe(lundiDe(samedi, 1));
+    expect(semaineAffichee(avec(samedi + 1000), f, samedi)).toBe(lundiDe(samedi));
   });
 });

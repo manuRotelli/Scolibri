@@ -3,7 +3,7 @@ import { dessinerCourbe } from "./courbe.ts";
 import { evolutionMoyenne, type Dossier, type Fichier } from "./modele.ts";
 import { coffre, effacerEtat, enregistrerEtat, lireEtat, lireImageQr, ouvrir, transport, type Etat } from "./plateforme.ts";
 import { ConnexionRefusee, lireQr, type QrPronote } from "./pronote.ts";
-import { e, lienEtablissement, VUES, type Filtres, type Onglet } from "./vues.ts";
+import { e, lienEtablissement, semaineAffichee, VUES, type Filtres, type Onglet } from "./vues.ts";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const annonce = document.querySelector<HTMLDivElement>("#annonce")!;
@@ -11,7 +11,7 @@ const annonce = document.querySelector<HTMLDivElement>("#annonce")!;
 let etat: Etat | undefined;
 let enfant = "";
 let onglet: Onglet = "accueil";
-let filtres: Filtres = { periode: "", recherche: "", passes: false, demo: false };
+let filtres: Filtres = { periode: "", recherche: "", passes: false, carnet: "", courbe: false, semaine: 0, jour: 0, demo: false };
 let qr: QrPronote | undefined;
 let occupe = false;
 let erreur = "";
@@ -137,7 +137,11 @@ function afficher(): void {
           <button class="secondaire" data-action="deconnexion">Déconnexion</button></div></header>
       ${etat.demo ? `<p class="bandeau">Démonstration : ces élèves sont fictifs.</p>` : ""}
       ${erreur ? `<p class="erreur" role="alert">${e(erreur)}${d ? " Les dernières données enregistrées restent consultables." : ""}</p>` : ""}
-      <main><h1>${vue.titre}</h1><div id="contenu"></div></main></div></div>`;
+      <main><h1>${onglet === "carnet" ? "Carnet de correspondance" : vue.titre}</h1><div id="contenu"></div></main></div></div>`;
+  // Sur téléphone, la barre des rubriques défile : garder la rubrique ouverte visible.
+  const barre = app.querySelector("nav")!;
+  const actif = barre.querySelector<HTMLElement>("[aria-current]")!;
+  barre.scrollLeft = actif.offsetLeft - (barre.clientWidth - actif.offsetWidth) / 2;
   afficherContenu();
 }
 
@@ -165,7 +169,27 @@ async function operation(action: () => Promise<void>): Promise<void> {
   window.scrollTo(0, scrollY);
 }
 
-const synchroniser = () => operation(async () => {
+const synchroniser = async () => {
+  await operation(actualiser);
+  await completerSemaine();
+};
+
+/** Charge la semaine d'emploi du temps affichée si elle manque ou date de plus de 30 minutes. */
+async function completerSemaine(): Promise<void> {
+  const nom = enfant;
+  const d = etat?.dossiers[nom];
+  if (onglet !== "emploi" || occupe || !d?.emploi) return;
+  const lundi = semaineAffichee(d, filtres);
+  if (Date.now() - (d.emploi[lundi]?.maj ?? 0) < 30 * 60_000) return;
+  await operation(async () => {
+    etat!.dossiers[nom] = await client.chargerSemaine(d, lundi);
+    await enregistrerEtat(etat!);
+  });
+  // La semaine ou l'enfant a pu changer pendant le chargement ; après une erreur, ne pas insister.
+  if (!erreur) await completerSemaine();
+}
+
+async function actualiser(): Promise<void> {
   derniereTentative = Date.now();
   const courant = etat!;
   courant.enfants = await client.enfants();
@@ -176,7 +200,7 @@ const synchroniser = () => operation(async () => {
     await enregistrerEtat(courant);
     if (nom === enfant) afficherContenu();
   }
-});
+}
 
 const plusAncien = () => operation(async () => {
   const nom = enfant;
@@ -189,6 +213,7 @@ function trouverFichier(d: Dossier, cle: string): Fichier | undefined {
     ...d.cours.flatMap((c) => c.contenus.flatMap((x) => x.fichiers)),
     ...d.devoirs.flatMap((t) => t.fichiers),
     ...d.periodes.flatMap((p) => p.notes.flatMap((n) => n.fichiers)),
+    ...(d.agenda ?? []).flatMap((x) => x.fichiers),
   ].find((f) => f.cle === cle);
 }
 
@@ -224,9 +249,12 @@ document.addEventListener("click", (ev) => {
     ouvrir(cible.href).catch((x) => annoncer(message(x)));
     return;
   }
-  const { onglet: o, enfant: x, periode, passes, fichier, action } = cible.dataset;
-  if (o) { onglet = o as Onglet; filtres = { ...filtres, recherche: "" }; afficher(); window.scrollTo(0, 0); }
-  else if (x) { enfant = x; filtres = { ...filtres, periode: "", recherche: "", passes: false }; afficher(); }
+  const { onglet: o, enfant: x, periode, passes, carnet, semaine, jour, fichier, action } = cible.dataset;
+  if (o) { onglet = o as Onglet; filtres = { ...filtres, recherche: "", passes: false, semaine: 0, jour: 0 }; afficher(); window.scrollTo(0, 0); void completerSemaine(); }
+  else if (x) { enfant = x; filtres = { ...filtres, periode: "", recherche: "", passes: false, carnet: "" }; afficher(); void completerSemaine(); }
+  else if (semaine) { filtres.semaine = Number(semaine); filtres.jour = 0; afficherContenu(); void completerSemaine(); }
+  else if (jour) { filtres.jour = Number(jour); afficherContenu(); }
+  else if (carnet !== undefined) { filtres.carnet = carnet; afficherContenu(); }
   else if (periode !== undefined) { filtres.periode = periode; afficherContenu(); }
   else if (passes !== undefined) { filtres.passes = Boolean(passes); afficherContenu(); }
   else if (fichier) void ouvrirFichier(fichier);
@@ -236,6 +264,12 @@ document.addEventListener("click", (ev) => {
   else if (action === "autre-qr") { qr = undefined; erreur = ""; afficherConnexion(); }
   else if (action === "demo") void connecter(async () => { client.demo = true; }, true);
 });
+
+// « toggle » ne remonte pas : on l'écoute en capture, pour garder la courbe ouverte quand la page est redessinée.
+document.addEventListener("toggle", (ev) => {
+  const bloc = ev.target as HTMLDetailsElement;
+  if (bloc.id === "evolution") filtres.courbe = bloc.open;
+}, true);
 
 document.addEventListener("submit", (ev) => {
   const f = ev.target as HTMLFormElement;

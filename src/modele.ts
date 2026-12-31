@@ -2,10 +2,10 @@
 // Les identifiants Pronote changent à chaque session : les éléments sont reconnus par leur contenu.
 import {
   AttachmentKind, GradeKind,
-  type Assignment, type Attachment, type Evaluation, type Grade, type GradesOverview, type GradeValue, type Resource,
+  type Assignment, type Attachment, type Evaluation, type Grade, type GradesOverview, type GradeValue, type Holiday, type Resource, type Timetable,
 } from "pawnote";
 
-export type Source = { type: "cours"; semaine: number } | { type: "devoir"; semaine: number } | { type: "note"; periode: string };
+export type Source = { type: "cours"; semaine: number } | { type: "devoir"; semaine: number } | { type: "note"; periode: string } | { type: "agenda" };
 
 export interface Fichier { cle: string; nom: string; lien: boolean; url: string; session: number; source: Source }
 export interface Valeur { points: number | null; mention?: string }
@@ -24,6 +24,20 @@ export interface Cours { cle: string; date: number; semaine: number; matiere: st
 export interface Devoir {
   cle: string; date: number; semaine: number; matiere: string; description: string; fait: boolean; fichiers: Fichier[];
 }
+export interface Evenement {
+  cle: string; date: number; fin: number; journee: boolean; titre: string; description: string; precisions: string[]; fichiers: Fichier[];
+}
+export type Rubrique = "absences" | "observations" | "punitions" | "autres";
+export interface EntreeCarnet {
+  cle: string; date: number; rubrique: Rubrique; genre: string; titre: string; precisions: string[]; commentaire: string;
+  /** Ce que le parent doit encore faire dans Pronote. */
+  aFaire: string;
+}
+export interface Creneau {
+  debut: number; fin: number; titre: string; professeurs: string[]; salles: string[]; groupes: string[];
+  statut: string; annule: boolean; dispense: boolean; evaluation: boolean; couleur: string; note: string;
+}
+export interface Semaine { maj: number; creneaux: Creneau[]; conges: string[] }
 /** Trimestre ou semestre de l'année scolaire. */
 export interface Terme { nom: string; debut: number; fin: number }
 export interface Dossier {
@@ -31,6 +45,13 @@ export interface Dossier {
   periodes: Periode[]; evaluations: EvaluationCompetences[]; cours: Cours[]; devoirs: Devoir[];
   /** Absent des dossiers enregistrés par la version 0.1.0, jusqu'à leur mise à jour. */
   calendrier?: Terme[];
+  /** Absents avant la version 0.3.0, ou si l'établissement ne publie pas la rubrique. */
+  agenda?: Evenement[];
+  carnet?: EntreeCarnet[];
+  /** Semaines d'emploi du temps déjà consultées, par date de leur lundi. */
+  emploi?: Record<string, Semaine>;
+  /** Rubriques que Pronote n'a pas pu fournir lors de la dernière mise à jour. */
+  indisponibles?: string[];
   /** Date de découverte des éléments apparus après la première synchronisation. */
   nouveautes: Record<string, number>;
 }
@@ -122,13 +143,144 @@ export function convertirDevoirs(liste: Assignment[], semaineDe: (d: Date) => nu
   }));
 }
 
+// Les réponses brutes de Pronote enveloppent la plupart des valeurs dans { _T, V }, sans régularité.
+const nu = (x: any): any => x !== null && typeof x === "object" && "V" in x ? x.V : x;
+const liste = (x: any): any[] => { const v = nu(x); return Array.isArray(v) ? v : []; };
+const libelle = (x: any): string => String(nu(x)?.L ?? "").trim();
+const texte = (x: any): string => { const v = nu(x); return typeof v === "string" ? v.trim() : ""; };
+
+function dateBrute(x: any): number | null {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?: (\d{1,2}):(\d{1,2}))?/.exec(texte(x));
+  return m && +new Date(+m[3], +m[2] - 1, +m[1], +(m[4] ?? 0), +(m[5] ?? 0));
+}
+
+/** Évènements de l'agenda ; ceux réservés à un autre enfant du compte sont écartés. */
+export function convertirAgenda(
+  brut: any, enfant: string, enfants: string[], session: number, adresse: (id: string, nom: string) => string,
+): Evenement[] {
+  const designe = (nom: string, prenom: string) => ` ${nom}`.endsWith(` ${prenom}`);
+  return uniques(liste(brut?.ListeEvenements).flatMap((x): Evenement[] => {
+    const date = dateBrute(x.DateDebut);
+    if (date === null) return [];
+    const eleves = liste(x.listeEleves).map((y) => typeof y === "string" ? y : libelle(y)).filter(Boolean);
+    const pourLui = eleves.some((y) => designe(enfant, y));
+    if (!pourLui && eleves.some((y) => enfants.some((n) => designe(n, y)))) return [];
+    const titre = libelle(x) || "Évènement";
+    const c = cle("agenda", date, titre);
+    const vus = new Map<string, number>();
+    return [{
+      cle: c, date, fin: Math.max(date, dateBrute(x.DateFin) ?? date), journee: Boolean(x.journeeEntiere),
+      titre, description: texte(x.Commentaire),
+      precisions: [libelle(x.lieu), texte(x.strAuteur)].filter(Boolean),
+      fichiers: liste(x.listeFichiers).concat(liste(x.PiecesJointes)).filter((f) => f?.N && f?.L).map((f) => {
+        const rang = vus.get(f.L) ?? 0;
+        vus.set(f.L, rang + 1);
+        const lien = f.G === AttachmentKind.Link;
+        return { cle: cle(c, f.L, rang), nom: f.L, lien, url: lien ? texte(f.url) || f.L : adresse(f.N, f.L), session, source: { type: "agenda" } };
+      }),
+    }];
+  })).sort((a, b) => a.date - b.date);
+}
+
+const GENRES: Record<number, [Rubrique, string]> = {
+  13: ["absences", "Absence"], 14: ["absences", "Retard"], 40: ["absences", "Dispense"],
+  44: ["absences", "Absence à l'internat"], 121: ["absences", "Retard à l'internat"],
+  41: ["punitions", "Punition"], 42: ["punitions", "Sanction"], 71: ["punitions", "Mesure conservatoire"],
+  73: ["punitions", "Incident"], 105: ["punitions", "Commission"], 47: ["autres", "Convocation"],
+};
+const OBSERVATIONS = ["Défaut de carnet", "Observation", "Encouragement", "Observation"];
+
+/** Carnet de correspondance : absences, retards, observations, encouragements, punitions et sanctions. */
+export function convertirCarnet(brut: any): EntreeCarnet[] {
+  return liste(brut?.listeAbsences).flatMap((x): EntreeCarnet[] => {
+    const debut = dateBrute(x.dateDebut);
+    const [rubrique, genre]: [Rubrique, string] = x.G === 46
+      ? ["observations", OBSERVATIONS[x.genreObservation] ?? "Observation"] : GENRES[x.G] ?? ["autres", "Autre évènement"];
+    const absence = rubrique === "absences";
+    const date = (absence ? debut : dateBrute(x.dateDemande)) ?? dateBrute(x.date) ?? debut;
+    if (date === null) return [];
+    const fin = dateBrute(x.dateFin);
+    const motifs = liste(x.listeMotifs).map(libelle).filter(Boolean).join(", ");
+    const nature = libelle(x.nature) || texte(x.strGenreDispense) || libelle(x);
+    const matiere = libelle(x.matiere);
+    const commentaire = [texte(x.commentaire), texte(x.circonstances), texte(x.justification)].filter(Boolean).join("\n");
+    const heures = texte(x.NbrHeures);
+    const jourDe = (d: number) => new Date(d).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+    return [{
+      cle: cle("carnet", x.G, date, nature, motifs, matiere, texte(x.commentaire)), date, rubrique, genre,
+      titre: nature === genre ? "" : nature,
+      precisions: [
+        absence && fin && jourDe(fin) !== jourDe(date) && `jusqu'au ${jourDe(fin)}`,
+        x.G === 14 && x.duree > 0 && `${x.duree} min`,
+        heures && `${heures} de cours`,
+        matiere, motifs,
+        (x.G === 13 || x.G === 14) && (x.justifie ? "justifié" + (x.G === 13 ? "e" : "") : "non justifié" + (x.G === 13 ? "e" : "")),
+        libelle(x.demandeur) && `par ${libelle(x.demandeur)}`,
+      ].filter((y): y is string => Boolean(y)),
+      commentaire,
+      aFaire: x.aJustifierParParents ? "À justifier dans Pronote"
+        : x.G === 46 && x.avecARObservation && !x.estLue ? "Lecture à confirmer dans Pronote" : "",
+    }];
+  });
+}
+
+/** Regroupe les périodes, qui peuvent contenir le même évènement, du plus récent au plus ancien. */
+export const reunirCarnet = (periodes: EntreeCarnet[][]) => uniques(periodes.flat()).sort((a, b) => b.date - a.date);
+
+/** Lundi à minuit de la semaine contenant cette date, décalé d'un nombre de semaines. */
+export function lundiDe(date: number, decalage = 0): number {
+  const d = new Date(date);
+  return +new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) + 7 * decalage);
+}
+
+export function convertirSemaine(t: Timetable, lundi: number, feries: Holiday[]): Semaine {
+  const finSemaine = lundiDe(lundi, 1);
+  // Un jour férié commence et se termine à minuit : sa date de fin est comprise.
+  const conges = feries.filter((h) => +h.startDate < finSemaine && +h.endDate >= lundi);
+  const chome = (d: number) => conges.some((h) => d >= new Date(h.startDate).setHours(0, 0, 0, 0) && d <= new Date(h.endDate).setHours(23, 59, 59, 999));
+  const creneaux = t.classes.filter((c) => !chome(+c.startDate)).map((c): Creneau => {
+    const commun = {
+      debut: +c.startDate, fin: +c.endDate, note: c.notes ?? "", statut: "", annule: false, dispense: false, evaluation: false,
+      couleur: /^#[0-9a-f]{6}$/i.test(c.backgroundColor ?? "") ? c.backgroundColor! : "",
+      professeurs: [] as string[], salles: [] as string[], groupes: [] as string[],
+    };
+    if (c.is === "activity") return { ...commun, titre: c.title || "Activité", professeurs: c.attendants };
+    if (c.is === "detention") return { ...commun, titre: c.title || "Retenue", professeurs: c.teacherNames, salles: c.classrooms };
+    return {
+      ...commun, titre: c.subject ? matierePrincipale(c.subject.name) : "Cours", professeurs: c.teacherNames, salles: c.classrooms,
+      groupes: c.groupNames, statut: c.status ?? "", annule: c.canceled, dispense: c.exempted, evaluation: c.test,
+    };
+  }).sort((a, b) => a.debut - b.debut || a.fin - b.fin);
+  return { maj: Date.now(), creneaux, conges: [...new Set(conges.map((h) => h.name))] };
+}
+
+/** Range côte à côte les créneaux qui se chevauchent : colonne de chacun et nombre de colonnes de son groupe. */
+export function colonnes(creneaux: Creneau[]): Array<{ creneau: Creneau; colonne: number; sur: number }> {
+  const places: Array<{ creneau: Creneau; colonne: number; sur: number }> = [];
+  let groupe: typeof places = [];
+  let finGroupe = -Infinity;
+  for (const creneau of creneaux) {
+    if (creneau.debut >= finGroupe) groupe = [];
+    const occupees = new Set(groupe.filter((x) => x.creneau.fin > creneau.debut).map((x) => x.colonne));
+    let colonne = 0;
+    while (occupees.has(colonne)) colonne++;
+    const place = { creneau, colonne, sur: 1 };
+    groupe.push(place);
+    places.push(place);
+    const sur = Math.max(...groupe.map((x) => x.colonne)) + 1;
+    for (const x of groupe) x.sur = sur;
+    finGroupe = Math.max(groupe.length > 1 ? finGroupe : -Infinity, creneau.fin);
+  }
+  return places;
+}
+
 /** Remplace les semaines rechargées et garde les autres. */
 export function fusionner<T extends { cle: string; semaine: number }>(anciens: T[], recents: T[], de: number, a: number): T[] {
   return uniques([...anciens.filter((x) => x.semaine < de || x.semaine > a), ...recents]);
 }
 
 const cles = (d: Dossier) =>
-  [...d.periodes.flatMap((p) => p.notes), ...d.evaluations, ...d.cours, ...d.devoirs].map((x) => x.cle);
+  [...d.periodes.flatMap((p) => p.notes), ...d.evaluations, ...d.cours, ...d.devoirs, ...(d.agenda ?? []), ...(d.carnet ?? [])].map((x) => x.cle);
 
 const JOUR = 86_400_000;
 
@@ -142,6 +294,9 @@ export function marquerNouveautes(ancien: Dossier | undefined, recent: Dossier, 
     if (presentes.has(c) && maintenant - date < 7 * JOUR) nouveautes[c] = date;
   const horsPlage = new Set([...recent.cours, ...recent.devoirs]
     .filter((x) => x.semaine < ancien.premiereSemaine).map((x) => x.cle));
+  // Première récupération d'une rubrique : son contenu n'est pas nouveau.
+  if (!ancien.agenda) for (const x of recent.agenda ?? []) horsPlage.add(x.cle);
+  if (!ancien.carnet) for (const x of recent.carnet ?? []) horsPlage.add(x.cle);
   for (const c of presentes) if (!connues.has(c) && !horsPlage.has(c)) nouveautes[c] = maintenant;
   return { ...recent, nouveautes };
 }
@@ -220,6 +375,7 @@ export function documents(d: Dossier): Document[] {
     ...d.cours.flatMap((c) => c.contenus.flatMap((x) => x.fichiers.map((fichier) => ({ fichier, matiere: c.matiere, date: c.date, origine: "Cours" })))),
     ...d.devoirs.flatMap((t) => t.fichiers.map((fichier) => ({ fichier, matiere: t.matiere, date: t.date, origine: "Travail à faire" }))),
     ...d.periodes.flatMap((p) => p.notes.flatMap((n) => n.fichiers.map((fichier) => ({ fichier, matiere: n.matiere, date: n.date, origine: "Évaluation" })))),
+    ...(d.agenda ?? []).flatMap((x) => x.fichiers.map((fichier) => ({ fichier, matiere: x.titre, date: x.date, origine: "Agenda" }))),
   ].sort((a, b) => b.date - a.date);
   const vus = new Set<string>();
   return tous.filter((x) => {

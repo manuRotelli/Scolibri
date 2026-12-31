@@ -37,10 +37,10 @@ input:not([type="file"]) {
   width: 100%; min-height: 44px; padding: 0.5rem 0.8rem; border: 1px solid var(--trait); border-radius: 8px; background: var(--carte);
 }
 
-.cadre { display: grid; grid-template-columns: 200px 1fr; min-height: 100vh; }
+.cadre { display: grid; grid-template-columns: 216px 1fr; min-height: 100vh; }
 nav { position: sticky; top: 0; height: 100vh; padding: 1.2rem 0.8rem; border-right: 1px solid var(--trait); background: var(--carte); }
 nav .marque { display: block; padding: 0 0.7rem 1.2rem; font-size: 1.2rem; color: var(--accent); }
-nav button { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 44px; padding: 0.4rem 0.7rem; margin-bottom: 0.2rem; background: none; color: var(--texte); }
+nav button { display: flex; white-space: nowrap; align-items: center; gap: 0.7rem; width: 100%; min-height: 44px; padding: 0.4rem 0.7rem; margin-bottom: 0.2rem; background: none; color: var(--texte); }
 nav button[aria-current] { background: var(--accent-doux); color: var(--accent); font-weight: 600; }
 nav svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .page { min-width: 0; padding: 1rem 1.5rem 3rem; }
@@ -109,9 +109,9 @@ dialog h2 { margin-bottom: 0.6rem; }
 
 @media (max-width: 760px) {
   .cadre { display: block; }
-  nav { position: fixed; inset: auto 0 0; z-index: 1; display: flex; height: auto; padding: 0.3rem 0.3rem calc(0.3rem + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--trait); }
+  nav { position: fixed; inset: auto 0 0; z-index: 1; display: flex; height: auto; overflow-x: auto; scrollbar-width: none; padding: 0.3rem 0.3rem calc(0.3rem + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--trait); }
   nav .marque { display: none; }
-  nav button { flex: 1; flex-direction: column; justify-content: center; gap: 0.1rem; min-width: 0; min-height: 52px; margin: 0; padding: 0.2rem; font-size: 0.72rem; }
+  nav button { flex: 1 0 68px; flex-direction: column; justify-content: center; gap: 0.1rem; min-width: max-content; white-space: nowrap; min-height: 52px; margin: 0; padding: 0.2rem; font-size: 0.72rem; }
   .page { padding: calc(0.8rem + env(safe-area-inset-top)) 0.9rem 6rem; }
   .outils { width: 100%; }
   .outils small { flex: 1; }
@@ -121,7 +121,8 @@ dialog h2 { margin-bottom: 0.6rem; }
 
 .etablissement { margin-bottom: 1rem; color: var(--discret); }
 
-.evolution > small { display: block; margin-bottom: 0.5rem; }
+.evolution > small { display: block; margin: 0.3rem 0 0.5rem; }
+.evolution > summary h2 { display: inline; margin: 0; }
 .evolution h2 { color: var(--texte); }
 .evolution summary { display: list-item; padding: 0.4rem 0; color: var(--accent); }
 .evolution table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
@@ -137,3 +138,38 @@ dialog h2 { margin-bottom: 0.6rem; }
 #courbe .valeur { fill: var(--texte); font-size: 15px; font-weight: 700; }
 .bulle { position: absolute; display: grid; max-width: 230px; padding: 0.5rem 0.7rem; border: 1px solid var(--trait); border-radius: 8px; background: var(--carte); box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); pointer-events: none; }
 .bulle[hidden] { display: none; }
+
+.a-faire { margin: 0.4rem 0 0; color: var(--alerte); font-weight: 600; }
+
+.semaines { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.8rem; }
+.semaines button { min-width: 40px; min-height: 40px; padding: 0.3rem 0.8rem; border: 1px solid var(--trait); background: var(--carte); color: var(--texte); }
+.semaines button:disabled { opacity: 0.4; }
+.jours { display: none; }
+.grille-semaine { --echelle: 1.15px; display: grid; grid-template-columns: 2.6rem repeat(var(--jours), minmax(0, 1fr)); gap: 0.4rem; }
+.echelle, .plage { position: relative; height: calc(var(--hauteur) * var(--echelle)); }
+.echelle { margin-top: 2rem; }
+.echelle span { position: absolute; top: calc(var(--haut) * var(--echelle)); right: 0.2rem; font-size: 0.75rem; color: var(--discret); transform: translateY(-50%); }
+.journee { margin: 0; }
+.journee h2 { height: 2rem; margin: 0; padding: 0; line-height: 2rem; text-align: center; font-size: 0.9rem; }
+.journee.aujourdhui h2 { color: var(--accent); }
+.plage { border-top: 1px solid var(--trait); background: repeating-linear-gradient(to bottom, transparent 0 calc(60 * var(--echelle) - 1px), var(--trait) calc(60 * var(--echelle) - 1px) calc(60 * var(--echelle))); }
+.creneau { position: absolute; top: calc(var(--haut) * var(--echelle)); height: calc(var(--duree) * var(--echelle) - 2px); left: calc(100% * var(--colonne) / var(--sur)); width: calc(100% / var(--sur) - 2px); overflow: hidden; padding: 0.25rem 0.4rem; border: 1px solid var(--trait); border-left: 4px solid var(--couleur); border-radius: 6px; background: var(--carte); font-size: 0.78rem; line-height: 1.25; }
+.creneau strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creneau small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.72rem; }
+.creneau .heures { display: none; }
+.creneau .etat { display: block; color: var(--alerte); font-weight: 600; font-size: 0.72rem; }
+.creneau.annule { background: var(--fond); }
+.creneau.annule strong { text-decoration: line-through; color: var(--discret); }
+@media (max-width: 760px) {
+  .jours { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.3rem; }
+  .jours button { padding: 0.4rem 0.1rem; }
+  .echelle, .journee { display: none; }
+  .journee.choisie { display: block; }
+  .grille-semaine { display: block; }
+  .journee h2 { display: none; }
+  .plage { height: auto; border: 0; background: none; }
+  .creneau { position: static; width: auto; height: auto; margin-bottom: 0.5rem; padding: 0.6rem 0.8rem; font-size: 1rem; }
+  .creneau strong, .creneau small { white-space: normal; }
+  .creneau small, .creneau .etat { font-size: 0.85rem; }
+  .creneau .heures { display: block; }
+}
