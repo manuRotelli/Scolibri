@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "vitest run tests/modele.test.ts",
+    "test": "vitest run tests/modele.test.ts tests/recherche.test.ts",
     "test:demo": "vitest run tests/demo.test.ts",
     "tauri": "tauri"
   },

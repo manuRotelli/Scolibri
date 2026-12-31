@@ -26,6 +26,8 @@ export interface Etat {
   recompenses?: Record<string, ReglesRecompense>;
 }
 
+export interface EtablissementChoisi { nom: string; url: string }
+
 const base = new Promise<IDBDatabase>((ok, echec) => {
   // Nom d'origine de l'application, gardé pour retrouver les données déjà enregistrées.
   const r = indexedDB.open("cartable", 1);
@@ -45,6 +47,9 @@ async function magasin<T>(mode: IDBTransactionMode, action: (s: IDBObjectStore) 
 
 export const lireEtat = () => magasin<Etat | undefined>("readonly", (s) => s.get("courant"));
 export const enregistrerEtat = (etat: Etat) => magasin("readwrite", (s) => s.put(etat, "courant"));
+/** Établissement choisi, gardé à part : il est connu avant la première connexion. */
+export const lireEtablissement = () => magasin<EtablissementChoisi | undefined>("readonly", (s) => s.get("etablissement"));
+export const enregistrerEtablissement = (x: EtablissementChoisi) => magasin("readwrite", (s) => s.put(x, "etablissement"));
 export const effacerEtat = () => magasin("readwrite", (s) => s.clear());
 
 /** Lit le QR code d'une image, agrandie au besoin : les petites captures sont sinon mal reconnues. */

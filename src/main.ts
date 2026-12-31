@@ -1,8 +1,13 @@
+import { choisirEtablissement, expliquerQr } from "./assistant.ts";
 import { Client } from "./client.ts";
 import { dessinerCourbe } from "./courbe.ts";
 import { evolutionMoyenne, type Dossier, type Fichier } from "./modele.ts";
-import { coffre, effacerEtat, enregistrerEtat, lireEtat, lireImageQr, ouvrir, transport, type Etat } from "./plateforme.ts";
+import {
+  coffre, effacerEtat, enregistrerEtablissement, enregistrerEtat, lireEtablissement, lireEtat, lireImageQr, ouvrir, transport,
+  type EtablissementChoisi, type Etat,
+} from "./plateforme.ts";
 import { ConnexionRefusee, lireQr, type QrPronote } from "./pronote.ts";
+import { adresseParents } from "./recherche.ts";
 import { coefficient, modifierRegles, REGLES_PAR_DEFAUT, type ReglageRecompense } from "./recompenses.ts";
 import { e, lienEtablissement, semaineAffichee, VUES, type Filtres, type Onglet } from "./vues.ts";
 
@@ -13,6 +18,8 @@ let etat: Etat | undefined;
 let enfant = "";
 let onglet: Onglet = "accueil";
 let filtres: Filtres = { periode: "", recherche: "", passes: false, carnet: "", courbe: false, semaine: 0, jour: 0, demo: false };
+// L'adresse fixée à la construction (voir .env.example) sert tant qu'aucun établissement n'est choisi.
+let etablissement: EtablissementChoisi = { nom: "", url: import.meta.env.VITE_PRONOTE_URL ?? "" };
 let qr: QrPronote | undefined;
 let occupe = false;
 let erreur = "";
@@ -69,8 +76,11 @@ function afficherConnexion(): void {
         <div class="actions"><button type="button" class="secondaire" data-action="autre-qr" ${occupe ? "disabled" : ""}>Autre QR code</button>
           <button ${occupe ? "disabled" : ""}>${occupe ? "Connexion…" : "Se connecter"}</button></div></form>`
       : `<div class="carte">
-        <ol><li>Sur un ordinateur, ouvrez Pronote${lienEtablissement() ? ` : ${lienEtablissement()}` : " depuis l'ENT"}.</li>
-          <li>En haut de la page, cliquez sur l'icône de QR code près de votre nom et choisissez un code à 4 chiffres.</li>
+        <ol><li>Sur un ordinateur, ouvrez Pronote${etablissement.url ? ` : ${etablissement.nom ? `<strong>${e(etablissement.nom)}</strong> ` : ""}${lienEtablissement(etablissement.url)}` : " depuis l'ENT, ou cherchez son adresse"}.
+            <div class="aides"><button type="button" class="secondaire" data-action="etablissement" ${occupe ? "disabled" : ""}>${etablissement.url ? "Changer d'établissement" : "Trouver mon établissement"}</button>${ANDROID && etablissement.url ? `
+              <button type="button" class="secondaire" data-action="copier-adresse">Copier l'adresse</button>` : ""}</div></li>
+          <li>En haut de la page, cliquez sur l'icône de QR code près de votre nom et choisissez un code à 4 chiffres.
+            <div class="aides"><button type="button" class="secondaire" data-action="aide-qr">Où trouver le QR code ?</button></div></li>
           <li>${ANDROID ? "Photographiez le QR code affiché à l'écran, bien de face." : "Faites une capture du QR code, puis ajoutez-la ici."}</li></ol>
         ${ANDROID ? `<label class="depot"><input type="file" accept="image/*" capture="environment" data-image ${occupe ? "disabled" : ""} /><strong>${occupe ? "Un instant…" : "Photographier le QR code"}</strong></label>` : ""}
         <label class="depot" id="depot"><input type="file" accept="image/*" data-image ${occupe ? "disabled" : ""} />
@@ -78,6 +88,30 @@ function afficherConnexion(): void {
         <button class="lien" data-action="demo" ${occupe ? "disabled" : ""}>Essayer avec le site de démonstration</button>`}
     <small>Votre accès reste sur cet appareil, dans le stockage sécurisé du système.</small></main>`;
   app.querySelector<HTMLInputElement>("input[name=pin]")?.focus();
+}
+
+async function retenirEtablissement(x: EtablissementChoisi): Promise<void> {
+  etablissement = { nom: x.nom, url: x.url };
+  await enregistrerEtablissement(etablissement).catch((err) => annoncer(message(err)));
+}
+
+async function chercherEtablissement(): Promise<void> {
+  const choix = await choisirEtablissement(transport);
+  if (!choix) return;
+  await retenirEtablissement(choix);
+  if (!etat && !qr && !occupe) afficherConnexion();
+}
+
+async function copierAdresse(): Promise<void> {
+  try { await navigator.clipboard.writeText(etablissement.url); annoncer("Adresse copiée."); }
+  catch { annoncer("Copie impossible : recopiez l'adresse affichée."); }
+}
+
+async function connecterQr(code: QrPronote, pin: string): Promise<void> {
+  await client.connecterQr(code, pin);
+  // Le QR code fait foi : il corrige un mauvais choix d'établissement.
+  const url = adresseParents(code.url);
+  if (url && url.toLowerCase() !== etablissement.url.toLowerCase()) await retenirEtablissement({ nom: "", url });
 }
 
 async function recevoirImage(image: Blob): Promise<void> {
@@ -150,7 +184,7 @@ function afficher(): void {
 }
 
 const reglesDe = (nom: string) => etat?.recompenses?.[nom] ?? REGLES_PAR_DEFAUT;
-const rendre = (d: Dossier) => VUES[onglet].rendu(d, { ...filtres, demo: etat!.demo, regles: reglesDe(enfant) });
+const rendre = (d: Dossier) => VUES[onglet].rendu(d, { ...filtres, demo: etat!.demo, regles: reglesDe(enfant), etablissement: etablissement.url });
 
 function reglerRecompense(champ: HTMLInputElement): void {
   const { reglage, matiere } = champ.dataset;
@@ -284,6 +318,9 @@ document.addEventListener("click", (ev) => {
   else if (action === "plus-ancien") void plusAncien();
   else if (action === "deconnexion") void deconnecter();
   else if (action === "autre-qr") { qr = undefined; erreur = ""; afficherConnexion(); }
+  else if (action === "etablissement") void chercherEtablissement();
+  else if (action === "copier-adresse") void copierAdresse();
+  else if (action === "aide-qr") expliquerQr(etablissement.url, ANDROID);
   else if (action === "demo") void connecter(async () => { client.demo = true; }, true);
 });
 
@@ -299,7 +336,7 @@ document.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const pin = String(new FormData(f).get("pin"));
   const code = qr!;
-  void connecter(() => client.connecterQr(code, pin), false);
+  void connecter(() => connecterQr(code, pin), false);
 });
 
 document.addEventListener("input", (ev) => {
@@ -344,6 +381,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 try {
+  etablissement = await lireEtablissement() ?? etablissement;
   etat = await lireEtat();
   if (etat) {
     client.demo = etat.demo;

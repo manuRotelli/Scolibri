@@ -109,10 +109,9 @@ describe("QR code", () => {
 
 describe("lien de l'établissement", () => {
   it("figure sur l'accueil, sauf en démonstration", async () => {
-    vi.stubEnv("VITE_PRONOTE_URL", "https://college.index-education.net/pronote/parent.html");
     vi.resetModules();
     const { VUES } = await import("../src/vues.ts");
-    const rendu = (demo: boolean) => VUES.accueil.rendu(dossier(), { periode: "", recherche: "", passes: false, carnet: "", courbe: false, semaine: 0, jour: 0, demo });
+    const rendu = (demo: boolean) => VUES.accueil.rendu(dossier(), { periode: "", recherche: "", passes: false, carnet: "", courbe: false, semaine: 0, jour: 0, demo, etablissement: "https://college.index-education.net/pronote/parent.html" });
     expect(rendu(false)).toContain('<a href="https://college.index-education.net/pronote/parent.html">college.index-education.net/pronote/parent.html</a>');
     expect(rendu(true)).not.toContain("college");
   });

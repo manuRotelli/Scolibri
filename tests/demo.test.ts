@@ -4,12 +4,19 @@ import { expect, it } from "vitest";
 import { Client, DEMO } from "../src/client.ts";
 import { documents, lundiDe } from "../src/modele.ts";
 import { Pronote, type Transport } from "../src/pronote.ts";
+import { chercherCommunes, etablissementsProches } from "../src/recherche.ts";
 
 const transport: Transport = async ({ url, methode, entetes, corps }) => {
   const r = await fetch(url, { method: methode, headers: entetes, body: corps, redirect: "manual" });
   return { statut: r.status, cookies: r.headers.getSetCookie(), corps: await r.text() };
 };
 const coffre = { lire: async () => null, ecrire: async () => {}, effacer: async () => {} };
+it("trouve un établissement à partir de sa ville", async () => {
+  const [commune] = await chercherCommunes(transport, "Limoges");
+  const liste = await etablissementsProches(transport, commune);
+  expect(liste.length).toBeGreaterThan(5);
+});
+
 const client = () => new Client(transport, coffre, async () => null, true);
 
 it("synchronise deux enfants distincts et ouvre un document après reconnexion", async () => {

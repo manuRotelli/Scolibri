@@ -33,13 +33,19 @@ fn agent() -> &'static Agent {
     })
 }
 
-/// Seuls les serveurs Pronote hébergés par Index Éducation sont joignables.
+/// Seuls sont joignables les serveurs Pronote hébergés par Index Éducation et les deux services
+/// de la recherche d'établissement, limités à leur page.
 fn url_autorisee(url: &str) -> bool {
     url.parse::<Uri>().is_ok_and(|u| {
         u.scheme_str() == Some("https")
             && u.port().is_none()
             && u.authority().is_some_and(|a| !a.as_str().contains('@'))
-            && u.host().is_some_and(|h| h.to_ascii_lowercase().ends_with(".index-education.net"))
+            && u.host().is_some_and(|h| {
+                let h = h.to_ascii_lowercase();
+                h.ends_with(".index-education.net")
+                    || (h == "geo.api.gouv.fr" && u.path() == "/communes")
+                    || (h == "www.index-education.com" && u.path() == "/swie/geoloc.php")
+            })
     })
 }
 
@@ -91,7 +97,12 @@ mod tests {
     #[test]
     fn n_autorise_que_pronote_en_https() {
         assert!(url_autorisee("https://demo.index-education.net/pronote/mobile.parent.html?fd=1"));
+        assert!(url_autorisee("https://geo.api.gouv.fr/communes?nom=Limoges"));
+        assert!(url_autorisee("https://www.index-education.com/swie/geoloc.php"));
         for refusee in [
+            "https://geo.api.gouv.fr/departements",
+            "https://www.index-education.com/",
+            "https://www.index-education.com/swie/geoloc.php/../autre.php",
             "http://demo.index-education.net/",
             "https://index-education.net.exemple.fr/",
             "https://fauxindex-education.net/",

@@ -6,7 +6,7 @@ import {
 import { montant, periodesRecompensees, recompense, REGLES_PAR_DEFAUT, type ReglageRecompense, type ReglesRecompense } from "./recompenses.ts";
 
 export type Onglet = "accueil" | "notes" | "emploi" | "cours" | "travail" | "agenda" | "carnet" | "documents" | "recompenses";
-export interface Filtres { periode: string; recherche: string; passes: boolean; carnet: string; courbe: boolean; semaine: number; jour: number; demo: boolean; regles?: ReglesRecompense }
+export interface Filtres { periode: string; recherche: string; passes: boolean; carnet: string; courbe: boolean; semaine: number; jour: number; demo: boolean; regles?: ReglesRecompense; etablissement?: string }
 
 const ENTITES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const e = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITES[c]);
@@ -50,9 +50,7 @@ export function texteRiche(html: string): string {
   return boite.innerHTML;
 }
 
-/** Adresse Pronote de l'établissement, fixée à la construction (voir .env.example). */
-const ETABLISSEMENT: string = import.meta.env.VITE_PRONOTE_URL ?? "";
-export const lienEtablissement = () => ETABLISSEMENT && `<a href="${e(ETABLISSEMENT)}">${e(ETABLISSEMENT.replace("https://", ""))}</a>`;
+export const lienEtablissement = (url: string) => url && `<a href="${e(url)}">${e(url.replace("https://", ""))}</a>`;
 
 const vide = (texte: string) => `<p class="vide">${e(texte)}</p>`;
 const pastille = (d: Dossier, cle: string) => d.nouveautes[cle] ? `<span class="nouveau">Nouveau</span>` : "";
@@ -116,7 +114,7 @@ function accueil(d: Dossier, f: Filtres): string {
     .sort((a, b) => b.date - a.date).slice(0, 5);
   const evaluations = d.evaluations.slice(0, 5);
   const nouveaux = Object.keys(d.nouveautes).length;
-  const lien = f.demo ? "" : lienEtablissement();
+  const lien = f.demo ? "" : lienEtablissement(f.etablissement ?? "");
   return `
     ${lien ? `<p class="etablissement">Pronote de l'établissement : ${lien}</p>` : ""}
     ${nouveaux ? `<p class="bandeau">${pluriel(nouveaux, "nouveauté")} ces 7 derniers jours, signalée${nouveaux > 1 ? "s" : ""} par « Nouveau ».</p>` : ""}

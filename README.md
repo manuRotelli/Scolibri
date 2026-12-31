@@ -22,16 +22,16 @@ qui n'utilise pas d'API officielle : une mise à jour de Pronote peut l'empêche
 
 - Résultats et évolution de la moyenne, emploi du temps, cours, travail à faire, agenda, carnet de correspondance, documents. Consultation seule : rien n'est modifié dans Pronote.
 - Récompenses de fin de trimestre, avec une règle propre à chaque enfant : moyenne à atteindre, montant au seuil, montant par point au-dessus (au prorata) et coefficient par matière.
-- Connexion par le QR code de l'Espace Parents, une fois par appareil.
+- Connexion par le QR code de l'Espace Parents, une fois par appareil. L'application aide à trouver l'adresse Pronote de l'établissement et explique où créer le QR code.
 - Le jeton de connexion est conservé dans le stockage sécurisé du système. Il change à chaque connexion.
 - Les dernières données restent consultables hors connexion, sur l'appareil uniquement.
-- Aucun serveur intermédiaire : l'application ne contacte que `*.index-education.net`.
+- Aucun serveur intermédiaire : l'application ne contacte que `*.index-education.net`. Seule la recherche d'établissement, facultative, envoie la ville saisie à `geo.api.gouv.fr`, puis les coordonnées de la commune à `www.index-education.com`.
 
 ## Développement
 
 Prérequis : Node.js, Rust et les outils Microsoft C++.
 
-Pour afficher le lien vers votre établissement, copiez `.env.example` dans `.env.local` et adaptez l'adresse.
+Pour proposer d'office le lien vers votre établissement, copiez `.env.example` dans `.env.local` et adaptez l'adresse.
 
 ```sh
 npm install
@@ -59,6 +59,7 @@ L'APK est signé si `src-tauri/gen/android/keystore.properties` existe. Ce fichi
 | `src/client.ts` | Session, renouvellement du jeton, synchronisation |
 | `src/modele.ts` | Données, doublons, nouveautés, moyennes |
 | `src/recompenses.ts` | Règles et calcul des récompenses |
+| `src/recherche.ts`, `src/assistant.ts` | Recherche de l'établissement et aide sur le QR code |
 | `src/vues.ts`, `src/main.ts` | Interface |
 | `src-tauri/src` | Relais réseau et coffre du jeton |
 | `src-tauri/gen/android` | Projet Android |

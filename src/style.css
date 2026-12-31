@@ -105,6 +105,23 @@ summary { display: flex; justify-content: space-between; align-items: center; ga
 dialog { max-width: 420px; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); color: var(--texte); }
 dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 dialog h2 { margin-bottom: 0.6rem; }
+.aides { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0 0.6rem; }
+.aides button { min-height: 36px; padding: 0.2rem 0.7rem; font-size: 0.9rem; }
+.assistant { width: min(600px, calc(100vw - 1.5rem)); max-width: none; }
+.assistant ol, .assistant ul { margin: 0.6rem 0; padding-left: 1.3rem; }
+.assistant li { margin-bottom: 0.6rem; }
+.assistant summary { display: list-item; padding: 0.4rem 0; color: var(--accent); }
+.assistant kbd { padding: 0 0.35rem; border: 1px solid var(--trait); border-radius: 4px; font: inherit; font-size: 0.85em; }
+.recherche-commune { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; margin-bottom: 0.8rem; }
+.recherche-commune label { flex: 1 1 220px; }
+.recherche-commune button { min-height: 44px; }
+.liste { display: grid; gap: 0.3rem; max-height: 40vh; margin: 0.6rem 0; padding: 4px; overflow-y: auto; }
+.liste button { display: flex; justify-content: space-between; align-items: center; gap: 1rem; text-align: left; background: var(--accent-doux); color: var(--texte); }
+.liste button small { flex: none; }
+.schema { margin: 0.5rem 0; padding: 0.6rem; border: 1px solid var(--trait); border-radius: 8px; background: var(--fond); }
+.bandeau-pronote { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 0.4rem; padding: 0.5rem 0.7rem; border-radius: 6px; background: #1f5f46; color: #fff; font-size: 0.85rem; }
+.repere-qr { display: flex; flex: none; padding: 3px; border-radius: 6px; outline: 3px solid #ffc94d; }
+.repere-qr svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 #annonce { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); max-width: 90vw; padding: 0.6rem 1rem; border-radius: 8px; background: var(--texte); color: var(--fond); z-index: 2; }
 #annonce:empty { display: none; }
 
