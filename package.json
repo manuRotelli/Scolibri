@@ -1,0 +1,30 @@
+{
+  "name": "cartable",
+  "private": true,
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test": "vitest run tests/modele.test.ts",
+    "test:demo": "vitest run tests/demo.test.ts",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "dompurify": "^3.5.2",
+    "jsqr": "^1.4.0",
+    "node-forge": "^1.7.0",
+    "pawnote": "1.6.2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "@types/node-forge": "^1.3.14",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

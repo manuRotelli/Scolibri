@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+.vscode/
+# Données personnelles : jamais dans le dépôt
+session.json
+QR_*
+*.jks
+*.keystore
+keystore.properties

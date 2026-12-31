@@ -1,0 +1,39 @@
+# Cartable
+
+Application Windows et Android pour suivre les résultats, les cours, le travail à faire et les documents
+Pronote de ses enfants, avec un compte parent.
+
+Projet personnel, sans lien avec Index Éducation. Il s'appuie sur [Pawnote](https://github.com/LiterateInk/Pawnote.js),
+qui n'utilise pas d'API officielle : une mise à jour de Pronote peut l'empêcher de fonctionner.
+
+## Fonctionnement
+
+- Connexion par le QR code de l'Espace Parents, une fois par appareil.
+- Le jeton de connexion est conservé dans le stockage sécurisé du système. Il change à chaque connexion.
+- Les dernières données restent consultables hors connexion, sur l'appareil uniquement.
+- Aucun serveur intermédiaire : l'application ne contacte que `*.index-education.net`.
+
+## Développement
+
+Prérequis : Node.js, Rust et les outils Microsoft C++.
+
+```sh
+npm install
+npm run tauri dev      # lancer
+npm test               # tests unitaires
+npm run test:demo      # protocole, sur le site de démonstration public
+npm run tauri build    # installateur Windows
+```
+
+| Fichier | Rôle |
+|---|---|
+| `src/pronote.ts` | Corrections apportées à Pawnote pour Pronote 2026 |
+| `src/client.ts` | Session, renouvellement du jeton, synchronisation |
+| `src/modele.ts` | Données, doublons, nouveautés, moyennes |
+| `src/vues.ts`, `src/main.ts` | Interface |
+| `src-tauri/src` | Relais réseau et coffre du jeton |
+| `etape1-validation` | Script de validation en ligne de commande |
+
+## Licence
+
+GPL-3.0-or-later, comme Pawnote.

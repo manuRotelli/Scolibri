@@ -1,0 +1,288 @@
+import { Client } from "./client.ts";
+import type { Dossier, Fichier } from "./modele.ts";
+import { coffre, effacerEtat, enregistrerEtat, lireEtat, lireImageQr, ouvrir, transport, type Etat } from "./plateforme.ts";
+import { ConnexionRefusee, lireQr, type QrPronote } from "./pronote.ts";
+import { e, VUES, type Filtres, type Onglet } from "./vues.ts";
+
+const app = document.querySelector<HTMLDivElement>("#app")!;
+const annonce = document.querySelector<HTMLDivElement>("#annonce")!;
+
+let etat: Etat | undefined;
+let enfant = "";
+let onglet: Onglet = "accueil";
+let filtres: Filtres = { periode: "", recherche: "", passes: false };
+let qr: QrPronote | undefined;
+let occupe = false;
+let erreur = "";
+let derniereTentative = 0;
+
+const client = new Client(transport, coffre, demanderPin);
+
+function message(x: unknown): string {
+  const nom = x instanceof Error ? x.name : "";
+  const texte = x instanceof Error ? x.message : String(x);
+  if (texte.startsWith("RESEAU:")) return "Pronote est injoignable. Vérifiez votre connexion Internet.";
+  if (nom === "BadCredentialsError") return "Pronote a refusé la connexion.";
+  if (nom === "SuspendedIPError") return "Pronote a suspendu temporairement votre adresse IP. Attendez avant de réessayer.";
+  if (nom === "RateLimitedError") return "Trop de demandes envoyées à Pronote. Réessayez dans quelques minutes.";
+  if (nom === "PageUnavailableError" || nom === "BusyPageError") return "Pronote est momentanément indisponible.";
+  if (nom === "SessionExpiredError") return "La session Pronote a expiré. Réessayez.";
+  if (nom === "AccessDeniedError" || nom === "AccountDisabledError") return "Ce compte n'a pas accès à cette page de Pronote.";
+  return texte || "Une erreur inattendue s'est produite.";
+}
+
+let minuterie: ReturnType<typeof setTimeout>;
+function annoncer(texte: string): void {
+  annonce.textContent = texte;
+  clearTimeout(minuterie);
+  minuterie = setTimeout(() => { annonce.textContent = ""; }, 7000);
+}
+
+function demanderPin(): Promise<string | null> {
+  return new Promise((ok) => {
+    const d = document.createElement("dialog");
+    d.innerHTML = `<form method="dialog"><h2>Double authentification</h2>
+      <label>Code PIN de votre compte Pronote<input name="pin" type="password" inputmode="numeric" autocomplete="off" required /></label>
+      <div class="actions"><button value="non" formnovalidate class="secondaire">Annuler</button><button value="oui">Valider</button></div></form>`;
+    d.addEventListener("close", () => {
+      ok(d.returnValue === "oui" ? d.querySelector("input")!.value : null);
+      d.remove();
+    });
+    document.body.append(d);
+    d.showModal();
+  });
+}
+
+// ---------- Connexion ----------
+
+function afficherConnexion(): void {
+  app.innerHTML = `<main class="connexion">
+    <h1>Cartable</h1><p>Les résultats, les cours et les documents Pronote de vos enfants.</p>
+    ${erreur ? `<p class="erreur" role="alert">${e(erreur)}</p>` : ""}
+    ${qr ? `<form id="pin" class="carte"><p><strong>QR code reconnu.</strong></p>
+        <label>Code à 4 chiffres choisi dans Pronote
+          <input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required ${occupe ? "disabled" : ""} /></label>
+        <div class="actions"><button type="button" class="secondaire" data-action="autre-qr" ${occupe ? "disabled" : ""}>Autre QR code</button>
+          <button ${occupe ? "disabled" : ""}>${occupe ? "Connexion…" : "Se connecter"}</button></div></form>`
+      : `<div class="carte">
+        <ol><li>Depuis l'ENT, ouvrez Pronote sur un ordinateur.</li>
+          <li>En haut de la page, cliquez sur l'icône de QR code près de votre nom et choisissez un code à 4 chiffres.</li>
+          <li>Faites une capture du QR code, puis ajoutez-la ici.</li></ol>
+        <label class="depot" id="depot"><input type="file" accept="image/*" id="image" ${occupe ? "disabled" : ""} />
+          <strong>${occupe ? "Un instant…" : "Choisir l'image du QR code"}</strong><small>Vous pouvez aussi la déposer ou la coller ici (Ctrl + V).</small></label></div>
+        <button class="lien" data-action="demo" ${occupe ? "disabled" : ""}>Essayer avec le site de démonstration</button>`}
+    <small>Votre accès reste sur cet appareil, dans le stockage sécurisé du système.</small></main>`;
+  app.querySelector<HTMLInputElement>("input[name=pin]")?.focus();
+}
+
+async function recevoirImage(image: Blob): Promise<void> {
+  erreur = "";
+  try { qr = lireQr(await lireImageQr(image)); }
+  catch (x) { qr = undefined; erreur = message(x); }
+  afficherConnexion();
+}
+
+async function connecter(ouverture: () => Promise<void>, demo: boolean): Promise<void> {
+  if (occupe) return;
+  occupe = true;
+  erreur = "";
+  afficherConnexion();
+  try {
+    await ouverture();
+    const enfants = await client.enfants();
+    if (!enfants.length) throw new Error("Aucun enfant n'est rattaché à ce compte.");
+    etat = { enfants, dossiers: {}, demo };
+    enfant = enfants[0].nom;
+    qr = undefined;
+    await enregistrerEtat(etat);
+  } catch (x) {
+    erreur = message(x);
+    client.demo = false;
+    // Un QR code ne sert qu'une fois ; seul un mauvais code, refusé sur place, permet de réessayer.
+    if (!(x instanceof ConnexionRefusee && x.message.includes("4 chiffres"))) qr = undefined;
+  } finally {
+    occupe = false;
+  }
+  if (etat) { afficher(); void synchroniser(); } else afficherConnexion();
+}
+
+// ---------- Application ----------
+
+function age(maj: number): string {
+  const minutes = Math.round((Date.now() - maj) / 60_000);
+  if (minutes < 1) return "à l'instant";
+  if (minutes < 60) return `il y a ${minutes} min`;
+  return new Date(maj).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+const prenom = (nom: string) => {
+  const mots = nom.split(" ").filter((m) => m !== m.toUpperCase());
+  return mots.join(" ") || nom;
+};
+
+function afficher(): void {
+  if (!etat) return afficherConnexion();
+  const d: Dossier | undefined = etat.dossiers[enfant];
+  const vue = VUES[onglet];
+  app.innerHTML = `<div class="cadre">
+    <nav aria-label="Rubriques"><strong class="marque">Cartable</strong>${(Object.keys(VUES) as Onglet[]).map((o) => `
+      <button data-onglet="${o}" ${o === onglet ? `aria-current="page"` : ""}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${VUES[o].icone}" /></svg><span>${VUES[o].titre}</span></button>`).join("")}</nav>
+    <div class="page"><header class="entete">
+        <div class="enfants" role="group" aria-label="Enfant">${etat.enfants.map((x) => `
+          <button data-enfant="${e(x.nom)}" aria-pressed="${x.nom === enfant}">${e(prenom(x.nom))}<small>${e(x.classe)}</small></button>`).join("")}</div>
+        <div class="outils"><small>${occupe ? "Mise à jour…" : d ? `Mis à jour ${e(age(d.maj))}` : ""}</small>
+          <button class="secondaire" data-action="actualiser" ${occupe ? "disabled" : ""}>Actualiser</button>
+          <button class="secondaire" data-action="deconnexion">Déconnexion</button></div></header>
+      ${etat.demo ? `<p class="bandeau">Démonstration : ces élèves sont fictifs.</p>` : ""}
+      ${erreur ? `<p class="erreur" role="alert">${e(erreur)}${d ? " Les dernières données enregistrées restent consultables." : ""}</p>` : ""}
+      <main><h1>${vue.titre}</h1><div id="contenu"></div></main></div></div>`;
+  afficherContenu();
+}
+
+function afficherContenu(): void {
+  const d = etat?.dossiers[enfant];
+  const zone = document.querySelector("#contenu");
+  if (!zone) return;
+  zone.innerHTML = d ? VUES[onglet].rendu(d, filtres)
+    : `<p class="vide">${occupe ? "Premier chargement depuis Pronote…" : "Aucune donnée. Appuyez sur « Actualiser »."}</p>`;
+}
+
+/** Exécute une opération Pronote en montrant son état ; une seule à la fois. */
+async function operation(action: () => Promise<void>): Promise<void> {
+  if (occupe || !etat) return;
+  occupe = true;
+  erreur = "";
+  afficher();
+  try { await action(); }
+  catch (x) { erreur = message(x); }
+  finally { occupe = false; }
+  const { scrollY } = window;
+  afficher();
+  window.scrollTo(0, scrollY);
+}
+
+const synchroniser = () => operation(async () => {
+  derniereTentative = Date.now();
+  const courant = etat!;
+  courant.enfants = await client.enfants();
+  if (!courant.enfants.some((x) => x.nom === enfant)) enfant = courant.enfants[0].nom;
+  // L'enfant affiché d'abord.
+  for (const { nom } of [...courant.enfants].sort((a, b) => Number(b.nom === enfant) - Number(a.nom === enfant))) {
+    courant.dossiers[nom] = await client.synchroniser(nom, courant.dossiers[nom]);
+    await enregistrerEtat(courant);
+    if (nom === enfant) afficherContenu();
+  }
+});
+
+const plusAncien = () => operation(async () => {
+  const nom = enfant;
+  etat!.dossiers[nom] = await client.chargerPlusAncien(etat!.dossiers[nom]);
+  await enregistrerEtat(etat!);
+});
+
+function trouverFichier(d: Dossier, cle: string): Fichier | undefined {
+  return [
+    ...d.cours.flatMap((c) => c.contenus.flatMap((x) => x.fichiers)),
+    ...d.devoirs.flatMap((t) => t.fichiers),
+    ...d.periodes.flatMap((p) => p.notes.flatMap((n) => n.fichiers)),
+  ].find((f) => f.cle === cle);
+}
+
+async function ouvrirFichier(cle: string): Promise<void> {
+  const f = trouverFichier(etat!.dossiers[enfant], cle);
+  if (!f) return;
+  annoncer(`Ouverture de ${f.nom}…`);
+  try { await ouvrir(await client.adresse(enfant, f)); }
+  catch (x) { annoncer(message(x)); }
+}
+
+async function deconnecter(): Promise<void> {
+  const d = document.createElement("dialog");
+  d.innerHTML = `<form method="dialog"><h2>Se déconnecter ?</h2><p>Les données enregistrées sur cet appareil seront effacées. Il faudra un nouveau QR code pour revenir.</p>
+    <div class="actions"><button value="non" class="secondaire">Annuler</button><button value="oui">Se déconnecter</button></div></form>`;
+  document.body.append(d);
+  d.showModal();
+  await new Promise((ok) => d.addEventListener("close", ok));
+  d.remove();
+  if (d.returnValue !== "oui") return;
+  const { demo } = etat!;
+  // La démonstration n'a pas de jeton : ne rien effacer dans le coffre.
+  if (demo) client.demo = false; else await client.deconnecter();
+  await effacerEtat();
+  location.reload();
+}
+
+document.addEventListener("click", (ev) => {
+  const cible = (ev.target as Element).closest<HTMLElement>("a, button");
+  if (!cible) return;
+  if (cible instanceof HTMLAnchorElement) {
+    ev.preventDefault();
+    ouvrir(cible.href).catch((x) => annoncer(message(x)));
+    return;
+  }
+  const { onglet: o, enfant: x, periode, passes, fichier, action } = cible.dataset;
+  if (o) { onglet = o as Onglet; filtres = { ...filtres, recherche: "" }; afficher(); window.scrollTo(0, 0); }
+  else if (x) { enfant = x; filtres = { periode: "", recherche: "", passes: false }; afficher(); }
+  else if (periode !== undefined) { filtres.periode = periode; afficherContenu(); }
+  else if (passes !== undefined) { filtres.passes = Boolean(passes); afficherContenu(); }
+  else if (fichier) void ouvrirFichier(fichier);
+  else if (action === "actualiser") void synchroniser();
+  else if (action === "plus-ancien") void plusAncien();
+  else if (action === "deconnexion") void deconnecter();
+  else if (action === "autre-qr") { qr = undefined; erreur = ""; afficherConnexion(); }
+  else if (action === "demo") void connecter(async () => { client.demo = true; }, true);
+});
+
+document.addEventListener("submit", (ev) => {
+  const f = ev.target as HTMLFormElement;
+  if (f.id !== "pin") return;
+  ev.preventDefault();
+  const pin = String(new FormData(f).get("pin"));
+  const code = qr!;
+  void connecter(() => client.connecterQr(code, pin), false);
+});
+
+document.addEventListener("input", (ev) => {
+  const champ = ev.target as HTMLInputElement;
+  if (champ.id !== "recherche") return;
+  const position = champ.selectionStart;
+  filtres.recherche = champ.value;
+  afficherContenu();
+  const nouveau = document.querySelector<HTMLInputElement>("#recherche")!;
+  nouveau.focus();
+  nouveau.setSelectionRange(position, position);
+});
+
+document.addEventListener("change", (ev) => {
+  const champ = ev.target as HTMLInputElement;
+  if (champ.id === "image" && champ.files?.[0]) void recevoirImage(champ.files[0]);
+});
+
+const imageDe = (d: DataTransfer | null) => [...(d?.files ?? [])].find((f) => f.type.startsWith("image/"));
+document.addEventListener("dragover", (ev) => ev.preventDefault());
+document.addEventListener("drop", (ev) => {
+  ev.preventDefault();
+  const image = imageDe(ev.dataTransfer);
+  if (image && !etat && !occupe) void recevoirImage(image);
+});
+document.addEventListener("paste", (ev) => {
+  const image = imageDe(ev.clipboardData);
+  if (image && !etat && !occupe) void recevoirImage(image);
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && Date.now() - derniereTentative > 30 * 60_000) void synchroniser();
+});
+
+try {
+  etat = await lireEtat();
+  if (etat) {
+    client.demo = etat.demo;
+    enfant = etat.enfants[0].nom;
+  }
+} catch (x) {
+  erreur = message(x);
+}
+afficher();
+void synchroniser();
