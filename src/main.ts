@@ -2,7 +2,7 @@ import { Client } from "./client.ts";
 import type { Dossier, Fichier } from "./modele.ts";
 import { coffre, effacerEtat, enregistrerEtat, lireEtat, lireImageQr, ouvrir, transport, type Etat } from "./plateforme.ts";
 import { ConnexionRefusee, lireQr, type QrPronote } from "./pronote.ts";
-import { e, VUES, type Filtres, type Onglet } from "./vues.ts";
+import { e, lienEtablissement, VUES, type Filtres, type Onglet } from "./vues.ts";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const annonce = document.querySelector<HTMLDivElement>("#annonce")!;
@@ -10,7 +10,7 @@ const annonce = document.querySelector<HTMLDivElement>("#annonce")!;
 let etat: Etat | undefined;
 let enfant = "";
 let onglet: Onglet = "accueil";
-let filtres: Filtres = { periode: "", recherche: "", passes: false };
+let filtres: Filtres = { periode: "", recherche: "", passes: false, demo: false };
 let qr: QrPronote | undefined;
 let occupe = false;
 let erreur = "";
@@ -65,7 +65,7 @@ function afficherConnexion(): void {
         <div class="actions"><button type="button" class="secondaire" data-action="autre-qr" ${occupe ? "disabled" : ""}>Autre QR code</button>
           <button ${occupe ? "disabled" : ""}>${occupe ? "Connexion…" : "Se connecter"}</button></div></form>`
       : `<div class="carte">
-        <ol><li>Depuis l'ENT, ouvrez Pronote sur un ordinateur.</li>
+        <ol><li>Sur un ordinateur, ouvrez Pronote${lienEtablissement() ? ` : ${lienEtablissement()}` : " depuis l'ENT"}.</li>
           <li>En haut de la page, cliquez sur l'icône de QR code près de votre nom et choisissez un code à 4 chiffres.</li>
           <li>Faites une capture du QR code, puis ajoutez-la ici.</li></ol>
         <label class="depot" id="depot"><input type="file" accept="image/*" id="image" ${occupe ? "disabled" : ""} />
@@ -144,7 +144,7 @@ function afficherContenu(): void {
   const d = etat?.dossiers[enfant];
   const zone = document.querySelector("#contenu");
   if (!zone) return;
-  zone.innerHTML = d ? VUES[onglet].rendu(d, filtres)
+  zone.innerHTML = d ? VUES[onglet].rendu(d, { ...filtres, demo: etat!.demo })
     : `<p class="vide">${occupe ? "Premier chargement depuis Pronote…" : "Aucune donnée. Appuyez sur « Actualiser »."}</p>`;
 }
 
@@ -223,7 +223,7 @@ document.addEventListener("click", (ev) => {
   }
   const { onglet: o, enfant: x, periode, passes, fichier, action } = cible.dataset;
   if (o) { onglet = o as Onglet; filtres = { ...filtres, recherche: "" }; afficher(); window.scrollTo(0, 0); }
-  else if (x) { enfant = x; filtres = { periode: "", recherche: "", passes: false }; afficher(); }
+  else if (x) { enfant = x; filtres = { ...filtres, periode: "", recherche: "", passes: false }; afficher(); }
   else if (periode !== undefined) { filtres.periode = periode; afficherContenu(); }
   else if (passes !== undefined) { filtres.passes = Boolean(passes); afficherContenu(); }
   else if (fichier) void ouvrirFichier(fichier);

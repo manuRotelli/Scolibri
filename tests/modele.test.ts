@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GradeKind } from "pawnote";
 import {
   bilanPeriode, convertirCours, convertirDevoirs, documents, fusionner, marquerNouveautes, moyenneEstimee, valeur,
@@ -102,5 +102,16 @@ describe("QR code", () => {
     for (const mauvais of ["bonjour", "{}", qr("https://exemple.fr/mobile.parent.html"),
       qr("http://demo.index-education.net/pronote/mobile.parent.html"), qr("https://demo.index-education.net/pronote/mobile.eleve.html")])
       expect(() => lireQr(mauvais)).toThrow();
+  });
+});
+
+describe("lien de l'établissement", () => {
+  it("figure sur l'accueil, sauf en démonstration", async () => {
+    vi.stubEnv("VITE_PRONOTE_URL", "https://college.index-education.net/pronote/parent.html");
+    vi.resetModules();
+    const { VUES } = await import("../src/vues.ts");
+    const rendu = (demo: boolean) => VUES.accueil.rendu(dossier(), { periode: "", recherche: "", passes: false, demo });
+    expect(rendu(false)).toContain('<a href="https://college.index-education.net/pronote/parent.html">college.index-education.net/pronote/parent.html</a>');
+    expect(rendu(true)).not.toContain("college");
   });
 });

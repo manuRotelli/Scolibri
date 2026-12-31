@@ -118,3 +118,5 @@ dialog h2 { margin-bottom: 0.6rem; }
   .outils button { min-height: 36px; padding: 0.2rem 0.7rem; font-size: 0.88rem; }
   #annonce { bottom: 5.5rem; width: max-content; }
 }
+
+.etablissement { margin-bottom: 1rem; color: var(--discret); }

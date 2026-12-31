@@ -17,6 +17,8 @@ qui n'utilise pas d'API officielle : une mise à jour de Pronote peut l'empêche
 
 Prérequis : Node.js, Rust et les outils Microsoft C++.
 
+Pour afficher le lien vers votre établissement, copiez `.env.example` dans `.env.local` et adaptez l'adresse.
+
 ```sh
 npm install
 npm run tauri dev      # lancer

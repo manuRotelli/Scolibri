@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.log
+*.local
 .vscode/
 # Données personnelles : jamais dans le dépôt
 session.json

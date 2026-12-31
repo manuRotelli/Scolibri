@@ -5,7 +5,7 @@ import {
 } from "./modele.ts";
 
 export type Onglet = "accueil" | "notes" | "cours" | "travail" | "documents";
-export interface Filtres { periode: string; recherche: string; passes: boolean }
+export interface Filtres { periode: string; recherche: string; passes: boolean; demo: boolean }
 
 const ENTITES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const e = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITES[c]);
@@ -48,6 +48,10 @@ export function texteRiche(html: string): string {
   boite.append(propre);
   return boite.innerHTML;
 }
+
+/** Adresse Pronote de l'établissement, fixée à la construction (voir .env.example). */
+const ETABLISSEMENT: string = import.meta.env.VITE_PRONOTE_URL ?? "";
+export const lienEtablissement = () => ETABLISSEMENT && `<a href="${e(ETABLISSEMENT)}">${e(ETABLISSEMENT.replace("https://", ""))}</a>`;
 
 const vide = (texte: string) => `<p class="vide">${e(texte)}</p>`;
 const pastille = (d: Dossier, cle: string) => d.nouveautes[cle] ? `<span class="nouveau">Nouveau</span>` : "";
@@ -104,14 +108,16 @@ const ligneEvaluation = (d: Dossier, avecMatiere: boolean) => (x: EvaluationComp
     <ul>${x.competences.map((c) => `<li>${e(c.nom)} : <strong>${e(c.niveau || c.abrege)}</strong></li>`).join("")}</ul>
   </details>`;
 
-function accueil(d: Dossier): string {
+function accueil(d: Dossier, f: Filtres): string {
   const aujourdhui = debutJour(Date.now());
   const aVenir = d.devoirs.filter((t) => t.date >= aujourdhui && !t.fait).slice(0, 5);
   const notes = [...new Map(d.periodes.flatMap((p) => p.notes).map((n) => [n.cle, n])).values()]
     .sort((a, b) => b.date - a.date).slice(0, 5);
   const evaluations = d.evaluations.slice(0, 5);
   const nouveaux = Object.keys(d.nouveautes).length;
+  const lien = f.demo ? "" : lienEtablissement();
   return `
+    ${lien ? `<p class="etablissement">Pronote de l'établissement : ${lien}</p>` : ""}
     ${nouveaux ? `<p class="bandeau">${pluriel(nouveaux, "nouveauté")} ces 7 derniers jours, signalée${nouveaux > 1 ? "s" : ""} par « Nouveau ».</p>` : ""}
     <div class="colonnes">
       <div><h2 class="titre">Travail à venir</h2>${aVenir.length ? parJour(aVenir, carteDevoir(d)) : vide("Rien de prévu pour le moment.")}</div>
