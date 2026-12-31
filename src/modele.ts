@@ -24,9 +24,13 @@ export interface Cours { cle: string; date: number; semaine: number; matiere: st
 export interface Devoir {
   cle: string; date: number; semaine: number; matiere: string; description: string; fait: boolean; fichiers: Fichier[];
 }
+/** Trimestre ou semestre de l'année scolaire. */
+export interface Terme { nom: string; debut: number; fin: number }
 export interface Dossier {
   version: 1; nom: string; classe: string; maj: number; periodeCourante: string; premiereSemaine: number;
   periodes: Periode[]; evaluations: EvaluationCompetences[]; cours: Cours[]; devoirs: Devoir[];
+  /** Absent des dossiers enregistrés par la version 0.1.0, jusqu'à leur mise à jour. */
+  calendrier?: Terme[];
   /** Date de découverte des éléments apparus après la première synchronisation. */
   nouveautes: Record<string, number>;
 }
@@ -181,6 +185,31 @@ export function bilanPeriode(p: Periode): { matieres: BilanMatiere[]; generale: 
   if (p.generale !== null) return { matieres, generale: p.generale, estimee: false };
   const valeurs = matieres.flatMap((m) => m.moyenne ?? []);
   return { matieres, generale: valeurs.length ? valeurs.reduce((a, b) => a + b, 0) / valeurs.length : null, estimee: true };
+}
+
+export interface PointMoyenne { date: number; moyenne: number; notes: Note[] }
+export interface SegmentMoyenne extends Terme { points: PointMoyenne[]; finale: number | null }
+
+/** Moyenne générale recalculée après chaque jour de notes ; elle repart à zéro à chaque période. */
+export function evolutionMoyenne(d: Dossier): SegmentMoyenne[] {
+  return (d.calendrier ?? []).map((terme) => {
+    const periode = d.periodes.find((p) => p.nom === terme.nom);
+    if (!periode) return { ...terme, points: [], finale: null };
+    // Une note peut compter pour une période sans être datée de celle-ci : elle est ramenée à ses bornes.
+    const jours = new Map<number, Note[]>();
+    for (const n of [...periode.notes].sort((a, b) => a.date - b.date)) {
+      const date = Math.min(terme.fin, Math.max(terme.debut, n.date));
+      jours.set(date, [...(jours.get(date) ?? []), n]);
+    }
+    const cumul: Note[] = [];
+    const points: PointMoyenne[] = [];
+    for (const [date, notes] of jours) {
+      cumul.push(...notes);
+      const { generale } = bilanPeriode({ ...periode, notes: cumul, moyennes: [], generale: null });
+      if (generale !== null) points.push({ date, moyenne: generale, notes });
+    }
+    return { ...terme, points, finale: bilanPeriode(periode).generale };
+  });
 }
 
 export interface Document { fichier: Fichier; matiere: string; date: number; origine: string }

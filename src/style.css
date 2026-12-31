@@ -120,3 +120,20 @@ dialog h2 { margin-bottom: 0.6rem; }
 }
 
 .etablissement { margin-bottom: 1rem; color: var(--discret); }
+
+.evolution > small { display: block; margin-bottom: 0.5rem; }
+.evolution h2 { color: var(--texte); }
+.evolution summary { display: list-item; padding: 0.4rem 0; color: var(--accent); }
+.evolution table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.evolution th, .evolution td { padding: 0.3rem 0.4rem; text-align: left; border-top: 1px solid var(--trait); }
+.evolution th:last-child, .evolution td:last-child { text-align: right; }
+#courbe { position: relative; min-height: 250px; }
+#courbe svg { display: block; touch-action: pan-y; }
+#courbe .grille { stroke: var(--trait); stroke-width: 1; }
+#courbe .repere { stroke: var(--discret); stroke-width: 1; }
+#courbe .trait { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#courbe .point { fill: var(--accent); stroke: var(--carte); stroke-width: 2; }
+#courbe .graduation { fill: var(--discret); font-size: 12px; }
+#courbe .valeur { fill: var(--texte); font-size: 15px; font-weight: 700; }
+.bulle { position: absolute; display: grid; max-width: 230px; padding: 0.5rem 0.7rem; border: 1px solid var(--trait); border-radius: 8px; background: var(--carte); box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); pointer-events: none; }
+.bulle[hidden] { display: none; }

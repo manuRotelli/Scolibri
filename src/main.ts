@@ -1,5 +1,6 @@
 import { Client } from "./client.ts";
-import type { Dossier, Fichier } from "./modele.ts";
+import { dessinerCourbe } from "./courbe.ts";
+import { evolutionMoyenne, type Dossier, type Fichier } from "./modele.ts";
 import { coffre, effacerEtat, enregistrerEtat, lireEtat, lireImageQr, ouvrir, transport, type Etat } from "./plateforme.ts";
 import { ConnexionRefusee, lireQr, type QrPronote } from "./pronote.ts";
 import { e, lienEtablissement, VUES, type Filtres, type Onglet } from "./vues.ts";
@@ -146,6 +147,8 @@ function afficherContenu(): void {
   if (!zone) return;
   zone.innerHTML = d ? VUES[onglet].rendu(d, { ...filtres, demo: etat!.demo })
     : `<p class="vide">${occupe ? "Premier chargement depuis Pronote…" : "Aucune donnée. Appuyez sur « Actualiser »."}</p>`;
+  const courbe = zone.querySelector<HTMLElement>("#courbe");
+  if (d && courbe) dessinerCourbe(courbe, evolutionMoyenne(d));
 }
 
 /** Exécute une opération Pronote en montrant son état ; une seule à la fois. */

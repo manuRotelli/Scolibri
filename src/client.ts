@@ -5,7 +5,7 @@ import {
 } from "pawnote";
 import {
   convertirCours, convertirDevoirs, convertirEvaluation, convertirPeriode, fusionner, marquerNouveautes,
-  type Dossier, type Fichier,
+  type Dossier, type Fichier, type Terme,
 } from "./modele.ts";
 import { ConnexionRefusee, Pronote, type JetonEnregistre, type QrPronote, type Transport } from "./pronote.ts";
 
@@ -71,6 +71,7 @@ export class Client {
         version: 1, nom, classe: enfant.className ?? "", maj: Date.now(),
         periodeCourante: enfant.tabs.get(TabLocation.Grades)?.defaultPeriod?.name ?? "",
         premiereSemaine: Math.min(de, ancien?.premiereSemaine ?? de),
+        calendrier: calendrier(enfant),
         periodes,
         evaluations: [...new Map(evals.map((e) => [e.cle, e])).values()].sort((a, b) => b.date - a.date),
         cours: fusionner(ancien?.cours ?? [], cours, de, semaine).sort((a, b) => b.date - a.date),
@@ -204,6 +205,15 @@ export class Client {
     const { authentication, identity, initialUsername } = handle.context;
     return finishLoginManually(s, authentication, identity, initialUsername);
   }
+}
+
+/** Trimestres de l'élève, ou à défaut semestres, puis périodes propres à l'établissement hors années complètes. */
+function calendrier(enfant: UserResource): Terme[] {
+  const periodes = (enfant.tabs.get(TabLocation.Grades)?.periods ?? [])
+    .filter((p) => +p.endDate - +p.startDate < 200 * 86_400_000);
+  const genre = [1, 2, 0].find((g) => periodes.some((p) => p.kind === g));
+  return periodes.filter((p) => p.kind === genre)
+    .map((p) => ({ nom: p.name, debut: +p.startDate, fin: +p.endDate })).sort((a, b) => a.debut - b.debut);
 }
 
 const semaines = (s: SessionHandle) => (d: Date) => translateToWeekNumber(d, s.instance.firstMonday);

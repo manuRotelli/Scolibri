@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 import {
-  bilanPeriode, documents, matierePrincipale,
+  bilanPeriode, documents, evolutionMoyenne, matierePrincipale,
   type Cours, type Devoir, type Dossier, type EvaluationCompetences, type Fichier, type Note, type Valeur,
 } from "./modele.ts";
 
@@ -136,6 +136,18 @@ export function periodeAffichee(d: Dossier, choisie: string): string {
 }
 const periodesDisponibles = (d: Dossier) => [...new Set([...d.periodes.map((p) => p.nom), ...d.evaluations.map((x) => x.periode)])];
 
+function carteEvolution(d: Dossier): string {
+  const segments = evolutionMoyenne(d);
+  const points = segments.flatMap((s) => s.points.map((p) => ({ ...p, periode: s.nom })));
+  if (points.length < 2) return "";
+  return `<section class="carte evolution"><h2>Évolution de la moyenne générale sur l'année</h2>
+    <small>Recalculée par Cartable après chaque note, sur 20. Le calcul recommence à chaque période.</small>
+    <div id="courbe"></div>
+    <details><summary>Voir les valeurs</summary><table><thead><tr><th>Date</th><th>Période</th><th>Moyenne</th></tr></thead>
+      <tbody>${points.map((p) => `<tr><td>${e(new Date(p.date).toLocaleDateString("fr-FR"))}</td><td>${e(p.periode)}</td><td>${nombre(p.moyenne)}</td></tr>`).join("")}</tbody></table></details>
+  </section>`;
+}
+
 function notes(d: Dossier, f: Filtres): string {
   const nom = periodeAffichee(d, f.periode);
   if (!nom) return vide("Aucune note ni évaluation publiée.");
@@ -160,7 +172,7 @@ function notes(d: Dossier, f: Filtres): string {
     contenu += `${periode ? `<h2 class="titre">Compétences</h2>` : ""}${matieres.map((m) => `<article class="carte"><header><h3>${e(m)}</h3></header>
       ${evaluations.filter((x) => matierePrincipale(x.matiere) === m).map(ligneEvaluation(d, false)).join("")}</article>`).join("")}`;
   }
-  return choix + contenu;
+  return carteEvolution(d) + choix + contenu;
 }
 
 const brut = (html: string) => html.replace(/<[^>]*>/g, " ");

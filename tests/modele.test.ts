@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { GradeKind } from "pawnote";
 import {
-  bilanPeriode, convertirCours, convertirDevoirs, documents, fusionner, marquerNouveautes, moyenneEstimee, valeur,
+  bilanPeriode, convertirCours, convertirDevoirs, documents, evolutionMoyenne, fusionner, marquerNouveautes, moyenneEstimee, valeur,
   type Dossier, type Note,
 } from "../src/modele.ts";
+import { echelle } from "../src/courbe.ts";
 import { lireQr } from "../src/pronote.ts";
 
 const note = (points: number | null, plus: Partial<Note> = {}): Note => ({
@@ -113,5 +114,34 @@ describe("lien de l'établissement", () => {
     const rendu = (demo: boolean) => VUES.accueil.rendu(dossier(), { periode: "", recherche: "", passes: false, demo });
     expect(rendu(false)).toContain('<a href="https://college.index-education.net/pronote/parent.html">college.index-education.net/pronote/parent.html</a>');
     expect(rendu(true)).not.toContain("college");
+  });
+});
+
+describe("évolution de la moyenne", () => {
+  const periode = (nom: string, notes: Note[], generale: number | null = null) => ({ nom, notes, moyennes: [], generale, classe: null });
+  const calendrier = [{ nom: "T1", debut: 0, fin: 100 }, { nom: "T2", debut: 101, fin: 200 }, { nom: "T3", debut: 201, fin: 300 }];
+  it("cumule les notes et repart à chaque période, jusqu'à la fin de l'année", () => {
+    const s = evolutionMoyenne(dossier({ calendrier, periodes: [
+      periode("T1", [note(14, { date: 20 }), note(10, { date: 10 }), note(null, { date: 5 })], 12.3), periode("T2", [note(8, { date: 150 })]),
+    ] }));
+    expect(s.map((x) => x.points.map((p) => [p.date, p.moyenne]))).toEqual([[[10, 10], [20, 12]], [[150, 8]], []]);
+    expect(s.map((x) => x.finale)).toEqual([12.3, 8, null]);
+  });
+  it("ramène aux bornes de la période une note datée d'avant", () => {
+    const s = evolutionMoyenne(dossier({ calendrier, periodes: [periode("T2", [note(9, { date: 50 })])] }));
+    expect(s[1].points.map((p) => p.date)).toEqual([101]);
+  });
+  it("accepte un dossier enregistré sans calendrier", () => {
+    expect(evolutionMoyenne(dossier())).toEqual([]);
+  });
+  it("choisit des graduations entières entre 0 et 20", () => {
+    for (const valeurs of [[14.3, 14.9], [20, 20], [0, 0], [3, 19], [6.2, 13.1]]) {
+      const { min, max, pas } = echelle(valeurs);
+      expect(min).toBeGreaterThanOrEqual(0);
+      expect(max).toBeLessThanOrEqual(20);
+      expect((max - min) % pas).toBe(0);
+      expect(min).toBeLessThanOrEqual(Math.min(...valeurs));
+      expect(max).toBeGreaterThanOrEqual(Math.max(...valeurs));
+    }
   });
 });
