@@ -3,6 +3,7 @@ import { dessinerCourbe } from "./courbe.ts";
 import { evolutionMoyenne, type Dossier, type Fichier } from "./modele.ts";
 import { coffre, effacerEtat, enregistrerEtat, lireEtat, lireImageQr, ouvrir, transport, type Etat } from "./plateforme.ts";
 import { ConnexionRefusee, lireQr, type QrPronote } from "./pronote.ts";
+import { coefficient, modifierRegles, REGLES_PAR_DEFAUT, type ReglageRecompense } from "./recompenses.ts";
 import { e, lienEtablissement, semaineAffichee, VUES, type Filtres, type Onglet } from "./vues.ts";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -145,11 +146,29 @@ function afficher(): void {
   afficherContenu();
 }
 
+const reglesDe = (nom: string) => etat?.recompenses?.[nom] ?? REGLES_PAR_DEFAUT;
+const rendre = (d: Dossier) => VUES[onglet].rendu(d, { ...filtres, demo: etat!.demo, regles: reglesDe(enfant) });
+
+function reglerRecompense(champ: HTMLInputElement): void {
+  const { reglage, matiere } = champ.dataset;
+  const cible = matiere !== undefined ? { matiere } : { reglage: reglage as ReglageRecompense };
+  const regles = modifierRegles(reglesDe(enfant), cible, champ.value);
+  champ.setAttribute("aria-invalid", String(!regles));
+  if (!regles) return;
+  etat!.recompenses = { ...etat!.recompenses, [enfant]: regles };
+  enregistrerEtat(etat!).catch((x) => annoncer(message(x)));
+  // Seuls les montants sont redessinés, pour ne pas perdre le champ en cours de saisie.
+  const neuf = document.createElement("div");
+  neuf.innerHTML = rendre(etat!.dossiers[enfant]);
+  const calculs = neuf.querySelectorAll("[data-calcul]");
+  document.querySelectorAll("#contenu [data-calcul]").forEach((x, i) => { x.innerHTML = calculs[i].innerHTML; });
+}
+
 function afficherContenu(): void {
   const d = etat?.dossiers[enfant];
   const zone = document.querySelector("#contenu");
   if (!zone) return;
-  zone.innerHTML = d ? VUES[onglet].rendu(d, { ...filtres, demo: etat!.demo })
+  zone.innerHTML = d ? rendre(d)
     : `<p class="vide">${occupe ? "Premier chargement depuis Pronote…" : "Aucune donnée. Appuyez sur « Actualiser »."}</p>`;
   const courbe = zone.querySelector<HTMLElement>("#courbe");
   if (d && courbe) dessinerCourbe(courbe, evolutionMoyenne(d));
@@ -227,7 +246,7 @@ async function ouvrirFichier(cle: string): Promise<void> {
 
 async function deconnecter(): Promise<void> {
   const d = document.createElement("dialog");
-  d.innerHTML = `<form method="dialog"><h2>Se déconnecter ?</h2><p>Les données enregistrées sur cet appareil seront effacées. Il faudra un nouveau QR code pour revenir.</p>
+  d.innerHTML = `<form method="dialog"><h2>Se déconnecter ?</h2><p>Les données enregistrées sur cet appareil, y compris les règles de récompense, seront effacées. Il faudra un nouveau QR code pour revenir.</p>
     <div class="actions"><button value="non" class="secondaire">Annuler</button><button value="oui">Se déconnecter</button></div></form>`;
   document.body.append(d);
   d.showModal();
@@ -282,6 +301,7 @@ document.addEventListener("submit", (ev) => {
 
 document.addEventListener("input", (ev) => {
   const champ = ev.target as HTMLInputElement;
+  if (champ.dataset.reglage || champ.dataset.matiere !== undefined) return reglerRecompense(champ);
   if (champ.id !== "recherche") return;
   const position = champ.selectionStart;
   filtres.recherche = champ.value;
@@ -294,6 +314,14 @@ document.addEventListener("input", (ev) => {
 document.addEventListener("change", (ev) => {
   const champ = ev.target as HTMLInputElement;
   if (champ.id === "image" && champ.files?.[0]) void recevoirImage(champ.files[0]);
+  // Une saisie refusée laisse la place à la dernière valeur enregistrée.
+  if (champ.getAttribute("aria-invalid") === "true") {
+    const { reglage, matiere } = champ.dataset;
+    const regles = reglesDe(enfant);
+    champ.value = String(matiere !== undefined ? coefficient(regles, matiere) : regles[reglage as ReglageRecompense]);
+    champ.setAttribute("aria-invalid", "false");
+    annoncer("Valeur refusée : la précédente est conservée.");
+  }
 });
 
 const imageDe = (d: DataTransfer | null) => [...(d?.files ?? [])].find((f) => f.type.startsWith("image/"));

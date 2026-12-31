@@ -9,6 +9,7 @@ qui n'utilise pas d'API officielle : une mise à jour de Pronote peut l'empêche
 ## Fonctionnement
 
 - Résultats et évolution de la moyenne, emploi du temps, cours, travail à faire, agenda, carnet de correspondance, documents. Consultation seule : rien n'est modifié dans Pronote.
+- Récompenses de fin de trimestre, avec une règle propre à chaque enfant : moyenne à atteindre, montant au seuil, montant par point au-dessus (au prorata) et coefficient par matière.
 - Connexion par le QR code de l'Espace Parents, une fois par appareil.
 - Le jeton de connexion est conservé dans le stockage sécurisé du système. Il change à chaque connexion.
 - Les dernières données restent consultables hors connexion, sur l'appareil uniquement.
@@ -33,6 +34,7 @@ npm run tauri build    # installateur Windows
 | `src/pronote.ts` | Corrections apportées à Pawnote pour Pronote 2026 |
 | `src/client.ts` | Session, renouvellement du jeton, synchronisation |
 | `src/modele.ts` | Données, doublons, nouveautés, moyennes |
+| `src/recompenses.ts` | Règles et calcul des récompenses |
 | `src/vues.ts`, `src/main.ts` | Interface |
 | `src-tauri/src` | Relais réseau et coffre du jeton |
 | `etape1-validation` | Script de validation en ligne de commande |

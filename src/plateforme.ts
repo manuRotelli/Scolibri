@@ -5,6 +5,7 @@ import jsQR from "jsqr";
 import type { Coffre } from "./client.ts";
 import type { Dossier } from "./modele.ts";
 import type { Transport } from "./pronote.ts";
+import type { ReglesRecompense } from "./recompenses.ts";
 
 export const transport: Transport = (requete) => invoke("requete", { requete });
 
@@ -19,7 +20,11 @@ export async function ouvrir(url: string): Promise<void> {
   await openUrl(url);
 }
 
-export interface Etat { enfants: Array<{ nom: string; classe: string }>; dossiers: Record<string, Dossier>; demo: boolean }
+export interface Etat {
+  enfants: Array<{ nom: string; classe: string }>; dossiers: Record<string, Dossier>; demo: boolean;
+  /** Règles de récompense modifiées, par enfant. */
+  recompenses?: Record<string, ReglesRecompense>;
+}
 
 const base = new Promise<IDBDatabase>((ok, echec) => {
   // Nom d'origine de l'application, gardé pour retrouver les données déjà enregistrées.

@@ -3,9 +3,10 @@ import {
   bilanPeriode, colonnes, documents, evolutionMoyenne, lundiDe, matierePrincipale,
   type Cours, type Creneau, type Devoir, type Dossier, type EntreeCarnet, type EvaluationCompetences, type Evenement, type Fichier, type Note, type Valeur,
 } from "./modele.ts";
+import { montant, periodesRecompensees, recompense, REGLES_PAR_DEFAUT, type ReglageRecompense, type ReglesRecompense } from "./recompenses.ts";
 
-export type Onglet = "accueil" | "notes" | "emploi" | "cours" | "travail" | "agenda" | "carnet" | "documents";
-export interface Filtres { periode: string; recherche: string; passes: boolean; carnet: string; courbe: boolean; semaine: number; jour: number; demo: boolean }
+export type Onglet = "accueil" | "notes" | "emploi" | "cours" | "travail" | "agenda" | "carnet" | "documents" | "recompenses";
+export interface Filtres { periode: string; recherche: string; passes: boolean; carnet: string; courbe: boolean; semaine: number; jour: number; demo: boolean; regles?: ReglesRecompense }
 
 const ENTITES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const e = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITES[c]);
@@ -330,6 +331,36 @@ function tousDocuments(d: Dossier, f: Filtres): string {
     + plusAncien(d);
 }
 
+const euros = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+
+/** Les éléments « data-calcul » sont remplacés seuls pendant la saisie : leur nombre ne doit pas dépendre des règles. */
+function recompenses(d: Dossier, f: Filtres): string {
+  const r = f.regles ?? REGLES_PAR_DEFAUT;
+  const reglage = (nom: ReglageRecompense, texte: string, max: number) =>
+    `<label>${texte}<input type="number" inputmode="decimal" min="0" max="${max}" step="any" data-reglage="${nom}" value="${r[nom]}" /></label>`;
+  const exemple = Math.min(20, r.seuil + 1.5);
+  const regles = `<section class="carte reglages"><h2>Règle pour ${e(d.nom)}</h2>
+    <div class="champs">${reglage("seuil", "Moyenne à atteindre (/20)", 20)}${reglage("base", "Montant au seuil (€)", 1000)}${reglage("parPoint", "Par point au-dessus (€)", 1000)}</div>
+    <small data-calcul>Exemple avec un coefficient 2 : ${nombre(exemple)} de moyenne rapporte ${euros(r.base)} + ${nombre(exemple - r.seuil)} × ${euros(r.parPoint)} × 2 = ${euros(montant(exemple, r, 2))}.</small></section>`;
+
+  const periodes = periodesRecompensees(d);
+  const periode = periodes.find((p) => p.nom === f.periode) ?? periodes.find((p) => p.nom === d.periodeCourante) ?? periodes[periodes.length - 1];
+  if (!periode) return regles + vide("Aucune note publiée : la récompense sera calculée dès les premières moyennes.");
+  const b = recompense(d, periode, r);
+  const estimee = b.lignes.some((l) => l.estimee && l.moyenne !== null);
+  return `<div class="choix" role="group" aria-label="Période">${periodes.map((p) =>
+      `<button data-periode="${e(p.nom)}" aria-pressed="${p === periode}">${e(p.nom)}</button>`).join("")}</div>
+    <div class="carte synthese"><div><strong>Récompense ${b.definitive ? "définitive" : "provisoire"}</strong>
+      <small>${b.definitive ? "La période est terminée." : "Le montant peut changer jusqu'à la fin de la période."}${estimee ? " Les moyennes marquées ≈ sont estimées par Scolibri." : ""}</small></div>
+      <span class="note" data-calcul>${euros(b.total)}</span></div>
+    ${regles}
+    <div class="carte"><h2>Par matière</h2><small>Le coefficient multiplie les points au-dessus du seuil, pas le montant au seuil.</small>
+      ${b.lignes.map((l) => `<div class="ligne recompense"><div><strong>${e(l.matiere)}</strong>
+        <small>Moyenne ${l.moyenne === null ? "–" : `${l.estimee ? "≈ " : ""}${nombre(l.moyenne)}`}</small></div>
+        <label>Coef.<input type="number" inputmode="decimal" min="0" max="100" step="any" data-matiere="${e(l.matiere)}" value="${l.coef}" aria-label="Coefficient de récompense, ${e(l.matiere)}" /></label>
+        <span class="note" data-calcul>${euros(l.montant)}</span></div>`).join("")}</div>`;
+}
+
 export const VUES: Record<Onglet, { titre: string; icone: string; rendu: (d: Dossier, f: Filtres) => string }> = {
   accueil: { titre: "Accueil", icone: "M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10", rendu: accueil },
   notes: { titre: "Résultats", icone: "M4 20V10M10 20V4M16 20v-7M22 20H2", rendu: notes },
@@ -339,4 +370,5 @@ export const VUES: Record<Onglet, { titre: string; icone: string; rendu: (d: Dos
   agenda: { titre: "Agenda", icone: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", rendu: agenda },
   carnet: { titre: "Carnet", icone: "M6 3h13v18H6zM9 3v18M12 8h4M12 12h4M4 7h3M4 12h3M4 17h3", rendu: carnet },
   documents: { titre: "Documents", icone: "M6 3h8l4 4v14H6zM14 3v4h4", rendu: tousDocuments },
+  recompenses: { titre: "Récompenses", icone: "M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C7 7 7 2 10 3q2 1 2 4M12 7c5 0 5-5 2-4q-2 1-2 4", rendu: recompenses },
 };

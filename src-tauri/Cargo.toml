@@ -1,6 +1,6 @@
 [package]
 name = "scolibri"
-version = "0.4.0"
+version = "0.5.0"
 description = "Suivi des notes, cours et documents Pronote pour les parents"
 license = "GPL-3.0-or-later"
 edition = "2024"

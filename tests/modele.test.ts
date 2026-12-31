@@ -6,6 +6,7 @@ import {
 } from "../src/modele.ts";
 import { echelle } from "../src/courbe.ts";
 import { lireQr } from "../src/pronote.ts";
+import { modifierRegles, montant, periodesRecompensees, recompense, REGLES_PAR_DEFAUT } from "../src/recompenses.ts";
 
 const note = (points: number | null, plus: Partial<Note> = {}): Note => ({
   cle: `n${Math.random()}`, date: 0, matiere: "MATHS", intitule: "", valeur: { points }, bareme: 20, coef: 1,
@@ -236,5 +237,44 @@ describe("emploi du temps", () => {
     const avec = (fin: number) => dossier({ emploi: { [lundiDe(samedi)]: { maj: 0, conges: [], creneaux: [cr(fin - 1, fin)] } } });
     expect(semaineAffichee(avec(samedi - 1000), f, samedi)).toBe(lundiDe(samedi, 1));
     expect(semaineAffichee(avec(samedi + 1000), f, samedi)).toBe(lundiDe(samedi));
+  });
+});
+
+describe("récompenses", () => {
+  const r = REGLES_PAR_DEFAUT;
+  const periode = (nom: string, ...notes: Note[]) => ({ nom, notes, moyennes: [], generale: null, classe: null });
+  it("commence au seuil puis compte les points au prorata", () => {
+    expect([null, 14.99, 15, 16.5, 20].map((m) => montant(m, r, 1))).toEqual([0, 0, 1, 2.5, 6]);
+    expect(montant(14.996, r, 1)).toBe(1); // affichée 15
+    expect(montant(15.3, { ...r, seuil: 14.3 }, 1)).toBe(2);
+  });
+  it("n'applique le coefficient qu'aux points au-dessus du seuil", () => {
+    expect(montant(16, r, 2)).toBe(3);
+    expect(montant(16, r, 0)).toBe(1);
+  });
+  it("additionne les matières et devient définitive après le dernier jour", () => {
+    const fin = +new Date(2026, 10, 30);
+    const p = periode("T1", note(16), note(17.5, { matiere: "SVT > TP" }), note(9, { matiere: "EPS" }));
+    const d = dossier({ calendrier: [{ nom: "T1", debut: 0, fin }], periodes: [p, periode("Année", note(16))] });
+    const b = recompense(d, p, { ...r, coefficients: { SVT: 2 } }, +new Date(2026, 10, 30, 18));
+    expect(b.lignes.map((l) => [l.matiere, l.montant])).toEqual([["EPS", 0], ["MATHS", 2], ["SVT", 6]]);
+    expect([b.total, b.definitive]).toEqual([8, false]);
+    expect(recompense(d, p, r, +new Date(2026, 11, 1)).definitive).toBe(true);
+    expect(periodesRecompensees(d).map((x) => x.nom)).toEqual(["T1"]);
+  });
+  it("refuse une saisie invalide sans modifier les règles par défaut", () => {
+    for (const x of ["", "abc", "-1", "21"]) expect(modifierRegles(r, { reglage: "seuil" }, x)).toBeNull();
+    const modifiees = modifierRegles(r, { matiere: "SVT" }, "1,5")!;
+    expect(modifiees.coefficients).toEqual({ SVT: 1.5 });
+    expect(modifierRegles(modifiees, { matiere: "SVT" }, "1")!.coefficients).toEqual({});
+    expect(r.coefficients).toEqual({});
+  });
+  it("garde le même nombre de montants quelles que soient les règles", async () => {
+    const { VUES } = await import("../src/vues.ts");
+    const f = { periode: "", recherche: "", passes: false, carnet: "", courbe: false, semaine: 0, jour: 0, demo: false };
+    const d = dossier({ periodes: [periode("T1", note(16), note(9, { matiere: "EPS" }))] });
+    const nombre = (regles: typeof r) => VUES.recompenses.rendu(d, { ...f, regles }).split("data-calcul").length;
+    expect(nombre({ ...r, seuil: 20, parPoint: 0 })).toBe(nombre(r));
+    expect(VUES.recompenses.rendu(dossier(), f)).toContain("Aucune note publiée");
   });
 });
