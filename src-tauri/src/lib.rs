@@ -1,8 +1,13 @@
 mod coffre;
+#[cfg(windows)]
+mod migration;
 mod reseau;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let contexte = tauri::generate_context!();
+    #[cfg(windows)]
+    migration::reprendre_donnees(&contexte.config().identifier);
     let app = tauri::Builder::default();
 
     // Deux instances se voleraient le jeton, renouvelé à chaque connexion.
@@ -22,6 +27,6 @@ pub fn run() {
             coffre::coffre_ecrire,
             coffre::coffre_effacer
         ])
-        .run(tauri::generate_context!())
-        .expect("échec du démarrage de Cartable");
+        .run(contexte)
+        .expect("échec du démarrage de Scolibri");
 }

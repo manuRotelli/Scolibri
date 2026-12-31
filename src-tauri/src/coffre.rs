@@ -5,27 +5,58 @@ const NOM: &str = "session";
 mod natif {
     use keyring::v1::{Entry, Error};
 
-    fn entree(nom: &str) -> Result<Entry, String> {
-        Entry::new("fr.cartable.app", nom).map_err(|e| e.to_string())
+    const SERVICE: &str = "fr.scolibri.app";
+    /// Service utilisé jusqu'à la version 0.3.0.
+    const ANCIEN_SERVICE: &str = "fr.cartable.app";
+
+    fn entree(service: &str, nom: &str) -> Result<Entry, String> {
+        Entry::new(service, nom).map_err(|e| e.to_string())
     }
 
-    pub fn lire(nom: &str) -> Result<Option<String>, String> {
-        match entree(nom)?.get_password() {
+    fn lire_dans(service: &str, nom: &str) -> Result<Option<String>, String> {
+        match entree(service, nom)?.get_password() {
             Ok(valeur) => Ok(Some(valeur)),
             Err(Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
 
-    pub fn ecrire(nom: &str, valeur: &str) -> Result<(), String> {
-        entree(nom)?.set_password(valeur).map_err(|e| e.to_string())
-    }
-
-    pub fn effacer(nom: &str) -> Result<(), String> {
-        match entree(nom)?.delete_credential() {
+    fn effacer_dans(service: &str, nom: &str) -> Result<(), String> {
+        match entree(service, nom)?.delete_credential() {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    pub fn lire(nom: &str) -> Result<Option<String>, String> {
+        match lire_dans(SERVICE, nom)? {
+            Some(valeur) => Ok(Some(valeur)),
+            None => lire_dans(ANCIEN_SERVICE, nom),
+        }
+    }
+
+    /// L'ancien jeton n'est effacé qu'une fois son remplaçant enregistré.
+    pub fn ecrire(nom: &str, valeur: &str) -> Result<(), String> {
+        entree(SERVICE, nom)?.set_password(valeur).map_err(|e| e.to_string())?;
+        effacer_dans(ANCIEN_SERVICE, nom)
+    }
+
+    pub fn effacer(nom: &str) -> Result<(), String> {
+        effacer_dans(SERVICE, nom)?;
+        effacer_dans(ANCIEN_SERVICE, nom)
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn reprend_le_jeton_de_l_ancien_nom() {
+        let nom = "test-migration";
+        effacer(nom).unwrap();
+        entree(ANCIEN_SERVICE, nom).unwrap().set_password("ancien").unwrap();
+        assert_eq!(lire(nom).unwrap().as_deref(), Some("ancien"));
+        ecrire(nom, "nouveau").unwrap();
+        assert_eq!(lire(nom).unwrap().as_deref(), Some("nouveau"));
+        assert_eq!(lire_dans(ANCIEN_SERVICE, nom).unwrap(), None);
+        effacer(nom).unwrap();
     }
 }
 

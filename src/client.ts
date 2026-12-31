@@ -266,7 +266,7 @@ export class Client {
       pin = await this.demanderPin() ?? undefined;
       if (!pin || !await securityCheckPIN(s, pin)) throw new ConnexionRefusee("Code PIN de double authentification refusé.");
     }
-    const deviceName = "Cartable";
+    const deviceName = "Scolibri";
     await securitySource(s, deviceName);
     await securitySave(s, handle, { pin, deviceName });
     const { authentication, identity, initialUsername } = handle.context;

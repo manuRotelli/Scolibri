@@ -22,6 +22,7 @@ export async function ouvrir(url: string): Promise<void> {
 export interface Etat { enfants: Array<{ nom: string; classe: string }>; dossiers: Record<string, Dossier>; demo: boolean }
 
 const base = new Promise<IDBDatabase>((ok, echec) => {
+  // Nom d'origine de l'application, gardé pour retrouver les données déjà enregistrées.
   const r = indexedDB.open("cartable", 1);
   r.onupgradeneeded = () => r.result.createObjectStore("etat");
   r.onsuccess = () => ok(r.result);

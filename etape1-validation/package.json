@@ -1,1 +1,1 @@
-{"name":"cartable-validation","private":true,"type":"module","scripts":{"start":"node valider.mjs"},"dependencies":{"jpeg-js":"^0.4.4","jsqr":"^1.4.0","node-forge":"1.7.0","pawnote":"1.6.2","pngjs":"^7.0.0"}}
+{"name":"scolibri-validation","private":true,"type":"module","scripts":{"start":"node valider.mjs"},"dependencies":{"jpeg-js":"^0.4.4","jsqr":"^1.4.0","node-forge":"1.7.0","pawnote":"1.6.2","pngjs":"^7.0.0"}}

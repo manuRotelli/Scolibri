@@ -25,7 +25,7 @@ const { values: opt } = parseArgs({ options: {
 } });
 
 // Le jeton équivaut à un mot de passe : il est gardé hors du dossier du projet.
-const FICHIER = path.join(process.env.LOCALAPPDATA ?? os.homedir(), "Cartable-validation", "session.json");
+const FICHIER = path.join(process.env.LOCALAPPDATA ?? os.homedir(), "Scolibri-validation", "session.json");
 
 const demander = async (question) => {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -61,7 +61,7 @@ async function validerSecurite(session, erreur) {
     pin = await demander("Code PIN de double authentification du compte : ");
     if (!await pronote.securityCheckPIN(session, pin)) throw new Error("Code PIN de double authentification refusé.");
   }
-  const deviceName = "Cartable validation";
+  const deviceName = "Scolibri validation";
   if (handle.shouldEnterPIN || handle.shouldEnterSource) await pronote.securitySource(session, deviceName);
   await pronote.securitySave(session, handle, { pin, deviceName });
   const { authentication, identity, initialUsername } = handle.context;

@@ -58,7 +58,7 @@ function demanderPin(): Promise<string | null> {
 
 function afficherConnexion(): void {
   app.innerHTML = `<main class="connexion">
-    <h1>Cartable</h1><p>Les résultats, les cours et les documents Pronote de vos enfants.</p>
+    <h1>Scolibri</h1><p>Les résultats, les cours et les documents Pronote de vos enfants.</p>
     ${erreur ? `<p class="erreur" role="alert">${e(erreur)}</p>` : ""}
     ${qr ? `<form id="pin" class="carte"><p><strong>QR code reconnu.</strong></p>
         <label>Code à 4 chiffres choisi dans Pronote
@@ -126,7 +126,7 @@ function afficher(): void {
   const d: Dossier | undefined = etat.dossiers[enfant];
   const vue = VUES[onglet];
   app.innerHTML = `<div class="cadre">
-    <nav aria-label="Rubriques"><strong class="marque">Cartable</strong>${(Object.keys(VUES) as Onglet[]).map((o) => `
+    <nav aria-label="Rubriques"><strong class="marque">Scolibri</strong>${(Object.keys(VUES) as Onglet[]).map((o) => `
       <button data-onglet="${o}" ${o === onglet ? `aria-current="page"` : ""}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${VUES[o].icone}" /></svg><span>${VUES[o].titre}</span></button>`).join("")}</nav>
     <div class="page"><header class="entete">

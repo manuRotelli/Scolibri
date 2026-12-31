@@ -1,4 +1,4 @@
-# Cartable
+# Scolibri
 
 Application Windows et Android pour suivre les résultats, les cours, le travail à faire et les documents
 Pronote de ses enfants, avec un compte parent.

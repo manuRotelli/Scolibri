@@ -141,7 +141,7 @@ function carteEvolution(d: Dossier, ouverte: boolean): string {
   const points = segments.flatMap((s) => s.points.map((p) => ({ ...p, periode: s.nom })));
   if (points.length < 2) return "";
   return `<details class="carte evolution" id="evolution" ${ouverte ? "open" : ""}><summary><h2>Évolution de la moyenne générale sur l'année</h2></summary>
-    <small>Recalculée par Cartable après chaque note, sur 20. Le calcul recommence à chaque période.</small>
+    <small>Recalculée par Scolibri après chaque note, sur 20. Le calcul recommence à chaque période.</small>
     <div id="courbe"></div>
     <details><summary>Voir les valeurs</summary><table><thead><tr><th>Date</th><th>Période</th><th>Moyenne</th></tr></thead>
       <tbody>${points.map((p) => `<tr><td>${e(new Date(p.date).toLocaleDateString("fr-FR"))}</td><td>${e(p.periode)}</td><td>${nombre(p.moyenne)}</td></tr>`).join("")}</tbody></table></details>
@@ -161,7 +161,7 @@ function notes(d: Dossier, f: Filtres): string {
     const b = bilanPeriode(periode);
     contenu += `
       <div class="carte synthese"><div><strong>Moyenne générale${b.estimee ? " estimée" : ""}</strong>
-        ${b.estimee ? `<small>Calculée par Cartable : Pronote n'en publie pas. Chaque matière compte autant, la valeur officielle peut différer.</small>` : ""}</div>
+        ${b.estimee ? `<small>Calculée par Scolibri : Pronote n'en publie pas. Chaque matière compte autant, la valeur officielle peut différer.</small>` : ""}</div>
         <span class="note">${b.generale === null ? "–" : nombre(b.generale)}<small>/20</small></span></div>
       ${b.matieres.map((m) => `<article class="carte">
         <header><h3>${e(m.matiere)}</h3><span class="moyenne">${m.moyenne === null ? "–" : `${m.estimee ? "≈ " : ""}${nombre(m.moyenne)}`}${m.classe === null ? "" : `<small> · classe ${nombre(m.classe)}</small>`}</span></header>
