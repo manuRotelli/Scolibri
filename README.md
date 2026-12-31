@@ -6,6 +6,16 @@ Pronote de ses enfants, avec un compte parent.
 Projet personnel, sans lien avec Index Éducation. Il s'appuie sur [Pawnote](https://github.com/LiterateInk/Pawnote.js),
 qui n'utilise pas d'API officielle : une mise à jour de Pronote peut l'empêcher de fonctionner.
 
+## Aperçu
+
+Élèves, notes et professeurs fictifs.
+
+| Accueil | Résultats |
+|---|---|
+| ![Accueil : travail à venir et dernières notes](docs/captures/accueil.png) | ![Résultats : courbe de la moyenne générale et notes par matière](docs/captures/resultats.png) |
+| **Emploi du temps** | **Récompenses** |
+| ![Emploi du temps de la semaine, avec une évaluation et un cours annulé](docs/captures/emploi-du-temps.png) | ![Récompenses : règle, coefficients et montant par matière](docs/captures/recompenses.png) |
+
 ## Fonctionnement
 
 - Résultats et évolution de la moyenne, emploi du temps, cours, travail à faire, agenda, carnet de correspondance, documents. Consultation seule : rien n'est modifié dans Pronote.
