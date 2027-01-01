@@ -15,8 +15,8 @@ qui n'utilise pas d'API officielle : une mise à jour de Pronote peut l'empêche
 | ![Accueil : travail à venir et dernières notes](docs/captures/accueil.png) | ![Résultats : courbe de la moyenne générale et notes par matière](docs/captures/resultats.png) |
 | **Emploi du temps** | **Récompenses** |
 | ![Emploi du temps de la semaine, avec une évaluation et un cours annulé](docs/captures/emploi-du-temps.png) | ![Récompenses : règle, coefficients et montant par matière](docs/captures/recompenses.png) |
-| **Documents** | |
-| ![Documents : fichiers des cours, du travail à faire, des évaluations et de l'agenda](docs/captures/documents.png) | |
+| **Documents** | **Conversion des lettres** |
+| ![Documents : filtres par matière et fichiers des cours, du travail à faire et de l'agenda](docs/captures/documents.png) | ![Résultats : barème de conversion des lettres en points et moyennes estimées](docs/captures/conversion.png) |
 
 ## Fonctionnement
 
