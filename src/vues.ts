@@ -354,16 +354,21 @@ function tousDocuments(d: Dossier, f: Filtres): string {
 }
 
 const euros = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+const gainOuPerte = (n: number) => n < 0 ? `<span class="perte">${euros(n)}</span>` : euros(n);
 
-/** Les éléments « data-calcul » sont remplacés seuls pendant la saisie : leur nombre ne doit pas dépendre des règles. */
+/** Les éléments « data-calcul » sont remplacés seuls pendant la saisie : leur nombre ne doit pas dépendre des valeurs saisies. */
 function recompenses(d: Dossier, f: Filtres): string {
   const r = f.regles ?? REGLES_PAR_DEFAUT;
   const reglage = (nom: ReglageRecompense, texte: string, max: number) =>
     `<label>${texte}<input type="number" inputmode="decimal" min="0" max="${max}" step="any" data-reglage="${nom}" value="${r[nom]}" /></label>`;
   const exemple = Math.min(20, r.seuil + 1.5);
+  const faible = Math.max(0, r.seuilPenalite - 1.5);
   const regles = `<section class="carte reglages"><h2>Règle pour ${e(d.nom)}</h2>
     <div class="champs">${reglage("seuil", "Moyenne à atteindre (/20)", 20)}${reglage("base", "Montant au seuil (€)", 1000)}${reglage("parPoint", "Par point au-dessus (€)", 1000)}</div>
-    <small data-calcul>Exemple avec un coefficient 2 : ${nombre(exemple)} de moyenne rapporte ${euros(r.base)} + ${nombre(exemple - r.seuil)} × ${euros(r.parPoint)} × 2 = ${euros(montant(exemple, r, 2))}.</small></section>`;
+    <small data-calcul>Exemple avec un coefficient 2 : ${nombre(exemple)} de moyenne rapporte ${euros(r.base)} + ${nombre(exemple - r.seuil)} × ${euros(r.parPoint)} × 2 = ${euros(montant(exemple, r, 2))}.</small>
+    <label class="bascule"><input type="checkbox" data-penalites ${r.penalites ? "checked" : ""} />Appliquer des pénalités</label>
+    ${r.penalites ? `<div class="champs">${reglage("seuilPenalite", "Si la moyenne est sous (/20)", 20)}${reglage("basePenalite", "Montant retiré (€)", 1000)}${reglage("parPointPenalite", "Par point en dessous (€)", 1000)}</div>
+    <small data-calcul>${faible < r.seuilPenalite && faible < r.seuil ? `Exemple avec un coefficient 2 : ${nombre(faible)} de moyenne retire ${euros(r.basePenalite)} + ${nombre(r.seuilPenalite - faible)} × ${euros(r.parPointPenalite)} × 2 = ${euros(-montant(faible, r, 2))}.` : "Aucune moyenne n'est pénalisée avec ces seuils."}</small>` : ""}</section>`;
 
   const periodes = periodesRecompensees(d);
   const periode = periodes.find((p) => p.nom === f.periode) ?? periodes.find((p) => p.nom === d.periodeCourante) ?? periodes[periodes.length - 1];
@@ -373,14 +378,15 @@ function recompenses(d: Dossier, f: Filtres): string {
   return `<div class="choix" role="group" aria-label="Période">${periodes.map((p) =>
       `<button data-periode="${e(p.nom)}" aria-pressed="${p === periode}">${e(p.nom)}</button>`).join("")}</div>
     <div class="carte synthese"><div><strong>Récompense ${b.definitive ? "définitive" : "provisoire"}</strong>
-      <small>${b.definitive ? "La période est terminée." : "Le montant peut changer jusqu'à la fin de la période."}${estimee ? " Les moyennes marquées ≈ sont estimées par Scolibri." : ""}${b.lignes.some((l) => l.convertie) ? " Sans notes, les lettres sont converties selon le barème de la rubrique Résultats." : ""}</small></div>
-      <span class="note" data-calcul>${euros(b.total)}</span></div>
+      <small>${b.definitive ? "La période est terminée." : "Le montant peut changer jusqu'à la fin de la période."}${estimee ? " Les moyennes marquées ≈ sont estimées par Scolibri." : ""}${b.lignes.some((l) => l.convertie) ? " Sans notes, les lettres sont converties selon le barème de la rubrique Résultats." : ""}</small>
+      ${r.penalites ? `<small data-calcul>Gains ${euros(b.gains)} · pénalités ${euros(b.penalites)}</small>` : ""}</div>
+      <span class="note" data-calcul>${gainOuPerte(b.total)}</span></div>
     ${regles}
-    <div class="carte"><h2>Par matière</h2><small>Le coefficient multiplie les points au-dessus du seuil, pas le montant au seuil.</small>
+    <div class="carte"><h2>Par matière</h2><small>Le coefficient multiplie les points au-dessus du seuil${r.penalites ? " (ou en dessous, pour une pénalité)" : ""}, pas le montant au seuil.</small>
       ${b.lignes.map((l) => `<div class="ligne recompense"><div><strong>${e(l.matiere)}</strong>
         <small>Moyenne ${l.moyenne === null ? "–" : `${l.estimee ? "≈ " : ""}${nombre(l.moyenne)}`}${l.convertie ? " · lettres converties" : ""}</small></div>
         <label>Coef.<input type="number" inputmode="decimal" min="0" max="100" step="any" data-matiere="${e(l.matiere)}" value="${l.coef}" aria-label="Coefficient de récompense, ${e(l.matiere)}" /></label>
-        <span class="note" data-calcul>${euros(l.montant)}</span></div>`).join("")}</div>`;
+        <span class="note" data-calcul>${gainOuPerte(l.montant)}</span></div>`).join("")}</div>`;
 }
 
 export const VUES: Record<Onglet, { titre: string; icone: string; rendu: (d: Dossier, f: Filtres) => string }> = {

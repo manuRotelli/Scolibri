@@ -1,3 +1,4 @@
+import { version } from "../package.json";
 import { choisirEtablissement, expliquerQr } from "./assistant.ts";
 import { Client } from "./client.ts";
 import { BAREME_PAR_DEFAUT, modifierBareme } from "./conversion.ts";
@@ -165,7 +166,7 @@ function afficher(): void {
   const d: Dossier | undefined = etat.dossiers[enfant];
   const vue = VUES[onglet];
   app.innerHTML = `<div class="cadre">
-    <nav aria-label="Rubriques"><strong class="marque">Scolibri</strong>${(Object.keys(VUES) as Onglet[]).map((o) => `
+    <nav aria-label="Rubriques"><strong class="marque">Scolibri <small>${e(version)}</small></strong>${(Object.keys(VUES) as Onglet[]).map((o) => `
       <button data-onglet="${o}" ${o === onglet ? `aria-current="page"` : ""}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${VUES[o].icone}" /></svg><span>${VUES[o].titre}</span></button>`).join("")}</nav>
     <div class="page"><header class="entete">
@@ -173,7 +174,8 @@ function afficher(): void {
           <button data-enfant="${e(x.nom)}" aria-pressed="${x.nom === enfant}">${e(prenom(x.nom))}<small>${e(x.classe)}</small></button>`).join("")}</div>
         <div class="outils"><small>${occupe ? "Mise à jour…" : d ? `Mis à jour ${e(age(d.maj))}` : ""}</small>
           <button class="secondaire" data-action="actualiser" ${occupe ? "disabled" : ""}>Actualiser</button>
-          <button class="secondaire" data-action="deconnexion">Déconnexion</button></div></header>
+          <details class="menu"><summary aria-label="Menu" title="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v.01M12 12v.01M12 19v.01" /></svg></summary>
+            <div><button class="secondaire" data-action="deconnexion">Déconnexion</button><small>Scolibri, version ${e(version)}</small></div></details></div></header>
       ${etat.demo ? `<p class="bandeau">Démonstration : ces élèves sont fictifs.</p>` : ""}
       ${erreur ? `<p class="erreur" role="alert">${e(erreur)}${d ? " Les dernières données enregistrées restent consultables." : ""}</p>` : ""}
       <main><h1>${onglet === "carnet" ? "Carnet de correspondance" : vue.titre}</h1><div id="contenu"></div></main></div></div>`;
@@ -184,7 +186,8 @@ function afficher(): void {
   afficherContenu();
 }
 
-const reglesDe = (nom: string) => etat?.recompenses?.[nom] ?? REGLES_PAR_DEFAUT;
+// Les règles enregistrées avant la version 0.9.0 n'ont pas de pénalités.
+const reglesDe = (nom: string) => ({ ...REGLES_PAR_DEFAUT, ...etat?.recompenses?.[nom] });
 const baremeDe = (nom: string) => etat?.baremes?.[nom] ?? BAREME_PAR_DEFAUT;
 const rendre = (d: Dossier) => VUES[onglet].rendu(d, { ...filtres, demo: etat!.demo, regles: reglesDe(enfant), bareme: baremeDe(enfant), etablissement: etablissement.url });
 
@@ -206,6 +209,13 @@ function reglerLettre(lettre: string, saisie: string): boolean {
   const bareme = modifierBareme(baremeDe(enfant), lettre, saisie);
   if (bareme) etat!.baremes = { ...etat!.baremes, [enfant]: bareme };
   return Boolean(bareme);
+}
+
+function basculerPenalites(penalites: boolean): void {
+  etat!.recompenses = { ...etat!.recompenses, [enfant]: { ...reglesDe(enfant), penalites } };
+  enregistrerEtat(etat!).catch((x) => annoncer(message(x)));
+  afficherContenu();
+  document.querySelector<HTMLInputElement>("[data-penalites]")?.focus();
 }
 
 function retablirBareme(): void {
@@ -319,7 +329,20 @@ async function deconnecter(): Promise<void> {
   location.reload();
 }
 
+/** Referme le menu, sauf si l'élément donné s'y trouve. */
+function fermerMenu(sauf?: Node): void {
+  const menu = document.querySelector<HTMLDetailsElement>(".menu[open]");
+  if (menu && !(sauf && menu.contains(sauf))) menu.open = false;
+}
+document.addEventListener("keydown", (ev) => {
+  const menu = document.querySelector<HTMLDetailsElement>(".menu[open]");
+  if (ev.key !== "Escape" || !menu) return;
+  menu.open = false;
+  menu.querySelector("summary")!.focus();
+});
+
 document.addEventListener("click", (ev) => {
+  fermerMenu(ev.target as Node);
   const cible = (ev.target as Element).closest<HTMLElement>("a, button");
   if (!cible) return;
   if (cible instanceof HTMLAnchorElement) {
@@ -340,7 +363,7 @@ document.addEventListener("click", (ev) => {
   else if (action === "actualiser") void synchroniser();
   else if (action === "plus-ancien") void plusAncien();
   else if (action === "bareme-defaut") retablirBareme();
-  else if (action === "deconnexion") void deconnecter();
+  else if (action === "deconnexion") { fermerMenu(); void deconnecter(); }
   else if (action === "autre-qr") { qr = undefined; erreur = ""; afficherConnexion(); }
   else if (action === "etablissement") void chercherEtablissement();
   else if (action === "copier-adresse") void copierAdresse();
@@ -379,6 +402,7 @@ document.addEventListener("input", (ev) => {
 
 document.addEventListener("change", (ev) => {
   const champ = ev.target as HTMLInputElement;
+  if (champ.dataset.penalites !== undefined) basculerPenalites(champ.checked);
   if (champ.dataset.image !== undefined && champ.files?.[0]) void recevoirImage(champ.files[0]);
   // Une saisie refusée laisse la place à la dernière valeur enregistrée.
   if (champ.getAttribute("aria-invalid") === "true") {

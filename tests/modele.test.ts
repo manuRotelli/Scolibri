@@ -248,6 +248,16 @@ describe("récompenses", () => {
     expect(montant(14.996, r, 1)).toBe(1); // affichée 15
     expect(montant(15.3, { ...r, seuil: 14.3 }, 1)).toBe(2);
   });
+  it("retire de l'argent sous le seuil de pénalité, seulement si elles sont activées", () => {
+    const p = { ...r, penalites: true };
+    expect([9, 8.99, 8, 7.5, 0, 12, 16].map((m) => montant(m, p, 1))).toEqual([0, -0.51, -1, -1.25, -5, 0, 2]);
+    expect(montant(8, p, 2)).toBe(-1.5);
+    expect(montant(8, r, 1)).toBe(0);
+    expect(montant(8, { ...p, basePenalite: 0, parPointPenalite: 0 }, 1)).toBe(0);
+    const t = periode("T1", note(16), note(8, { matiere: "EPS" }), note(2, { matiere: "SVT" }));
+    expect(recompense(dossier({ periodes: [t] }), t, p)).toMatchObject({ gains: 2, penalites: -5, total: -3 });
+    expect(modifierRegles(p, { reglage: "seuilPenalite" }, "21")).toBeNull();
+  });
   it("n'applique le coefficient qu'aux points au-dessus du seuil", () => {
     expect(montant(16, r, 2)).toBe(3);
     expect(montant(16, r, 0)).toBe(1);
@@ -275,6 +285,7 @@ describe("récompenses", () => {
     const d = dossier({ periodes: [periode("T1", note(16), note(9, { matiere: "EPS" }))] });
     const nombre = (regles: typeof r) => VUES.recompenses.rendu(d, { ...f, regles }).split("data-calcul").length;
     expect(nombre({ ...r, seuil: 20, parPoint: 0 })).toBe(nombre(r));
+    expect(nombre({ ...r, penalites: true, seuilPenalite: 0 })).toBe(nombre({ ...r, penalites: true }));
     expect(VUES.recompenses.rendu(dossier(), f)).toContain("Aucune note ni évaluation publiée");
   });
 });

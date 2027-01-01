@@ -22,7 +22,7 @@ qui n'utilise pas d'API officielle : une mise à jour de Pronote peut l'empêche
 
 - Résultats et évolution de la moyenne, emploi du temps, cours, travail à faire, agenda, carnet de correspondance, documents. Consultation seule : rien n'est modifié dans Pronote.
 - Évaluations par compétences converties en points sur 20, avec un barème réglable pour chaque enfant, pour estimer une moyenne par matière. Cette conversion n'a rien d'officiel.
-- Récompenses de fin de trimestre, à partir des notes ou, dans les matières qui n'en ont pas, des lettres converties, avec une règle propre à chaque enfant : moyenne à atteindre, montant au seuil, montant par point au-dessus (au prorata) et coefficient par matière.
+- Récompenses de fin de trimestre, à partir des notes ou, dans les matières qui n'en ont pas, des lettres converties, avec une règle propre à chaque enfant : moyenne à atteindre, montant au seuil, montant par point au-dessus (au prorata) et coefficient par matière. Des pénalités, désactivées au départ, peuvent retirer de l'argent sous une seconde moyenne.
 - Connexion par le QR code de l'Espace Parents, une fois par appareil. L'application aide à trouver l'adresse Pronote de l'établissement et explique où créer le QR code.
 - Le jeton de connexion est conservé dans le stockage sécurisé du système. Il change à chaque connexion.
 - Les dernières données restent consultables hors connexion, sur l'appareil uniquement.

@@ -208,3 +208,15 @@ input[aria-invalid="true"] { border-color: var(--alerte); }
 #recherche + .matieres { margin-top: 0.8rem; }
 .reglages .lettres { margin-top: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .evaluation small span { white-space: nowrap; }
+
+.reglages .bascule { display: flex; align-items: center; gap: 0.6rem; width: fit-content; min-height: 40px; margin-top: 0.6rem; cursor: pointer; }
+.bascule input[type="checkbox"] { width: 1.2rem; height: 1.2rem; min-height: 0; margin: 0; accent-color: var(--accent); }
+.perte { color: var(--alerte); }
+
+.marque small { font-weight: 400; }
+.menu { position: relative; }
+.menu > summary { justify-content: center; width: 40px; height: 40px; border: 1px solid var(--trait); border-radius: 8px; list-style: none; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+.menu > div { position: absolute; top: calc(100% + 0.4rem); right: 0; z-index: 2; display: grid; gap: 0.6rem; min-width: 200px; padding: 0.8rem; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); text-align: center; }
+@media (max-width: 760px) { .menu > summary { width: 36px; height: 36px; } }
