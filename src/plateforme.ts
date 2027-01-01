@@ -6,6 +6,7 @@ import type { Coffre } from "./client.ts";
 import type { Dossier } from "./modele.ts";
 import type { Transport } from "./pronote.ts";
 import type { ReglesRecompense } from "./recompenses.ts";
+import type { Bareme } from "./conversion.ts";
 
 export const transport: Transport = (requete) => invoke("requete", { requete });
 
@@ -24,6 +25,8 @@ export interface Etat {
   enfants: Array<{ nom: string; classe: string }>; dossiers: Record<string, Dossier>; demo: boolean;
   /** Règles de récompense modifiées, par enfant. */
   recompenses?: Record<string, ReglesRecompense>;
+  /** Barèmes de conversion des lettres modifiés, par enfant. */
+  baremes?: Record<string, Bareme>;
 }
 
 export interface EtablissementChoisi { nom: string; url: string }

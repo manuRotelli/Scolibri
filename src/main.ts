@@ -1,5 +1,6 @@
 import { choisirEtablissement, expliquerQr } from "./assistant.ts";
 import { Client } from "./client.ts";
+import { BAREME_PAR_DEFAUT, modifierBareme } from "./conversion.ts";
 import { dessinerCourbe } from "./courbe.ts";
 import { evolutionMoyenne, type Dossier, type Fichier } from "./modele.ts";
 import {
@@ -184,21 +185,42 @@ function afficher(): void {
 }
 
 const reglesDe = (nom: string) => etat?.recompenses?.[nom] ?? REGLES_PAR_DEFAUT;
-const rendre = (d: Dossier) => VUES[onglet].rendu(d, { ...filtres, demo: etat!.demo, regles: reglesDe(enfant), etablissement: etablissement.url });
+const baremeDe = (nom: string) => etat?.baremes?.[nom] ?? BAREME_PAR_DEFAUT;
+const rendre = (d: Dossier) => VUES[onglet].rendu(d, { ...filtres, demo: etat!.demo, regles: reglesDe(enfant), bareme: baremeDe(enfant), etablissement: etablissement.url });
 
-function reglerRecompense(champ: HTMLInputElement): void {
-  const { reglage, matiere } = champ.dataset;
-  const cible = matiere !== undefined ? { matiere } : { reglage: reglage as ReglageRecompense };
-  const regles = modifierRegles(reglesDe(enfant), cible, champ.value);
-  champ.setAttribute("aria-invalid", String(!regles));
-  if (!regles) return;
-  etat!.recompenses = { ...etat!.recompenses, [enfant]: regles };
+function regler(champ: HTMLInputElement): void {
+  const { lettre } = champ.dataset;
+  // Une saisie illisible donne un champ vide, à ne pas confondre avec une lettre retirée du calcul.
+  const accepte = !champ.validity.badInput && (lettre !== undefined ? reglerLettre(lettre, champ.value) : reglerRecompense(champ));
+  champ.setAttribute("aria-invalid", String(!accepte));
+  if (!accepte) return;
   enregistrerEtat(etat!).catch((x) => annoncer(message(x)));
-  // Seuls les montants sont redessinés, pour ne pas perdre le champ en cours de saisie.
+  // Seuls les calculs sont redessinés, pour ne pas perdre le champ en cours de saisie.
   const neuf = document.createElement("div");
   neuf.innerHTML = rendre(etat!.dossiers[enfant]);
   const calculs = neuf.querySelectorAll("[data-calcul]");
   document.querySelectorAll("#contenu [data-calcul]").forEach((x, i) => { x.innerHTML = calculs[i].innerHTML; });
+}
+
+function reglerLettre(lettre: string, saisie: string): boolean {
+  const bareme = modifierBareme(baremeDe(enfant), lettre, saisie);
+  if (bareme) etat!.baremes = { ...etat!.baremes, [enfant]: bareme };
+  return Boolean(bareme);
+}
+
+function retablirBareme(): void {
+  const { [enfant]: _, ...autres } = etat!.baremes ?? {};
+  etat!.baremes = autres;
+  enregistrerEtat(etat!).catch((x) => annoncer(message(x)));
+  afficherContenu();
+}
+
+function reglerRecompense(champ: HTMLInputElement): boolean {
+  const { reglage, matiere } = champ.dataset;
+  const cible = matiere !== undefined ? { matiere } : { reglage: reglage as ReglageRecompense };
+  const regles = modifierRegles(reglesDe(enfant), cible, champ.value);
+  if (regles) etat!.recompenses = { ...etat!.recompenses, [enfant]: regles };
+  return Boolean(regles);
 }
 
 function afficherContenu(): void {
@@ -283,7 +305,7 @@ async function ouvrirFichier(cle: string): Promise<void> {
 
 async function deconnecter(): Promise<void> {
   const d = document.createElement("dialog");
-  d.innerHTML = `<form method="dialog"><h2>Se déconnecter ?</h2><p>Les données enregistrées sur cet appareil, y compris les règles de récompense, seront effacées. Il faudra un nouveau QR code pour revenir.</p>
+  d.innerHTML = `<form method="dialog"><h2>Se déconnecter ?</h2><p>Les données enregistrées sur cet appareil, y compris les règles de récompense et le barème des lettres, seront effacées. Il faudra un nouveau QR code pour revenir.</p>
     <div class="actions"><button value="non" class="secondaire">Annuler</button><button value="oui">Se déconnecter</button></div></form>`;
   document.body.append(d);
   d.showModal();
@@ -305,17 +327,19 @@ document.addEventListener("click", (ev) => {
     ouvrir(cible.href).catch((x) => annoncer(message(x)));
     return;
   }
-  const { onglet: o, enfant: x, periode, passes, carnet, semaine, jour, fichier, action } = cible.dataset;
-  if (o) { onglet = o as Onglet; filtres = { ...filtres, recherche: "", passes: false, semaine: 0, jour: 0 }; afficher(); window.scrollTo(0, 0); void completerSemaine(); }
-  else if (x) { enfant = x; filtres = { ...filtres, periode: "", recherche: "", passes: false, carnet: "" }; afficher(); void completerSemaine(); }
+  const { onglet: o, enfant: x, periode, passes, carnet, semaine, jour, rayon, fichier, action } = cible.dataset;
+  if (o) { onglet = o as Onglet; filtres = { ...filtres, recherche: "", passes: false, semaine: 0, jour: 0, matiere: "" }; afficher(); window.scrollTo(0, 0); void completerSemaine(); }
+  else if (x) { enfant = x; filtres = { ...filtres, periode: "", recherche: "", passes: false, carnet: "", matiere: "" }; afficher(); void completerSemaine(); }
   else if (semaine) { filtres.semaine = Number(semaine); filtres.jour = 0; afficherContenu(); void completerSemaine(); }
   else if (jour) { filtres.jour = Number(jour); afficherContenu(); }
   else if (carnet !== undefined) { filtres.carnet = carnet; afficherContenu(); }
   else if (periode !== undefined) { filtres.periode = periode; afficherContenu(); }
   else if (passes !== undefined) { filtres.passes = Boolean(passes); afficherContenu(); }
+  else if (rayon !== undefined) { filtres.matiere = rayon; afficherContenu(); }
   else if (fichier) void ouvrirFichier(fichier);
   else if (action === "actualiser") void synchroniser();
   else if (action === "plus-ancien") void plusAncien();
+  else if (action === "bareme-defaut") retablirBareme();
   else if (action === "deconnexion") void deconnecter();
   else if (action === "autre-qr") { qr = undefined; erreur = ""; afficherConnexion(); }
   else if (action === "etablissement") void chercherEtablissement();
@@ -324,10 +348,11 @@ document.addEventListener("click", (ev) => {
   else if (action === "demo") void connecter(async () => { client.demo = true; }, true);
 });
 
-// « toggle » ne remonte pas : on l'écoute en capture, pour garder la courbe ouverte quand la page est redessinée.
+// « toggle » ne remonte pas : on l'écoute en capture, pour garder la courbe ou le barème ouvert quand la page est redessinée.
 document.addEventListener("toggle", (ev) => {
   const bloc = ev.target as HTMLDetailsElement;
   if (bloc.id === "evolution") filtres.courbe = bloc.open;
+  if (bloc.id === "conversion") filtres.conversion = bloc.open;
 }, true);
 
 document.addEventListener("submit", (ev) => {
@@ -341,7 +366,8 @@ document.addEventListener("submit", (ev) => {
 
 document.addEventListener("input", (ev) => {
   const champ = ev.target as HTMLInputElement;
-  if (champ.dataset.reglage || champ.dataset.matiere !== undefined) return reglerRecompense(champ);
+  const { reglage, matiere, lettre } = champ.dataset;
+  if (reglage || matiere !== undefined || lettre !== undefined) return regler(champ);
   if (champ.id !== "recherche") return;
   const position = champ.selectionStart;
   filtres.recherche = champ.value;
@@ -356,9 +382,9 @@ document.addEventListener("change", (ev) => {
   if (champ.dataset.image !== undefined && champ.files?.[0]) void recevoirImage(champ.files[0]);
   // Une saisie refusée laisse la place à la dernière valeur enregistrée.
   if (champ.getAttribute("aria-invalid") === "true") {
-    const { reglage, matiere } = champ.dataset;
+    const { reglage, matiere, lettre } = champ.dataset;
     const regles = reglesDe(enfant);
-    champ.value = String(matiere !== undefined ? coefficient(regles, matiere) : regles[reglage as ReglageRecompense]);
+    champ.value = String(lettre !== undefined ? baremeDe(enfant)[lettre] ?? "" : matiere !== undefined ? coefficient(regles, matiere) : regles[reglage as ReglageRecompense]);
     champ.setAttribute("aria-invalid", "false");
     annoncer("Valeur refusée : la précédente est conservée.");
   }

@@ -1,5 +1,6 @@
 // Récompenses de fin de période, calculées sur cet appareil à partir des moyennes par matière.
-import { bilanPeriode, type BilanMatiere, type Dossier, type Periode } from "./modele.ts";
+import { bilanCompetences, BAREME_PAR_DEFAUT, type Bareme } from "./conversion.ts";
+import { bilanPeriode, nomsPeriodes, type BilanMatiere, type Dossier, type Periode } from "./modele.ts";
 
 export interface ReglesRecompense {
   /** Moyenne à partir de laquelle une matière est récompensée. */
@@ -26,17 +27,34 @@ export function montant(moyenne: number | null, r: ReglesRecompense, coef: numbe
   return ecart < 0 ? 0 : centiemes(r.base + (ecart / 100) * r.parPoint * coef) / 100;
 }
 
-export interface LigneRecompense extends BilanMatiere { coef: number; montant: number }
+export interface LigneRecompense extends BilanMatiere {
+  coef: number; montant: number;
+  /** Moyenne obtenue en convertissant des lettres, faute de notes dans la matière. */
+  convertie: boolean;
+}
 export interface Recompense { lignes: LigneRecompense[]; total: number; definitive: boolean }
 
-/** Trimestres ou semestres ayant des notes ; les autres périodes feraient compter deux fois les mêmes moyennes. */
+/** Trimestres ou semestres ayant des notes ou des évaluations ; les autres périodes feraient compter deux fois les mêmes moyennes. */
 export function periodesRecompensees(d: Dossier): Periode[] {
-  if (!d.calendrier?.length) return d.periodes;
-  return d.periodes.filter((p) => d.calendrier!.some((t) => t.nom === p.nom));
+  const periodes = nomsPeriodes(d).map((nom): Periode => d.periodes.find((p) => p.nom === nom)
+    ?? { nom, notes: [], moyennes: [], generale: null, classe: null });
+  if (!d.calendrier?.length) return periodes;
+  return periodes.filter((p) => d.calendrier!.some((t) => t.nom === p.nom));
 }
 
-export function recompense(d: Dossier, p: Periode, r: ReglesRecompense, maintenant = Date.now()): Recompense {
-  const lignes = bilanPeriode(p).matieres.map((m) => {
+/** Les notes priment ; les lettres converties ne servent qu'aux matières sans moyenne. */
+function moyennes(d: Dossier, p: Periode, bareme: Bareme): Array<BilanMatiere & { convertie: boolean }> {
+  const parMatiere = new Map(bilanPeriode(p).matieres.map((m) => [m.matiere, { ...m, convertie: false }]));
+  for (const { matiere, moyenne } of bilanCompetences(d.evaluations.filter((x) => x.periode === p.nom), bareme).matieres) {
+    const notee = parMatiere.get(matiere);
+    if (notee && (notee.moyenne !== null || moyenne === null)) continue;
+    parMatiere.set(matiere, { matiere, notes: notee?.notes ?? [], moyenne, estimee: true, classe: null, convertie: true });
+  }
+  return [...parMatiere.values()].sort((a, b) => a.matiere.localeCompare(b.matiere, "fr"));
+}
+
+export function recompense(d: Dossier, p: Periode, r: ReglesRecompense, bareme = BAREME_PAR_DEFAUT, maintenant = Date.now()): Recompense {
+  const lignes = moyennes(d, p, bareme).map((m) => {
     const coef = coefficient(r, m.matiere);
     return { ...m, coef, montant: montant(m.moyenne, r, coef) };
   });

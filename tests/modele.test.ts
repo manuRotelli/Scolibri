@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { GradeKind } from "pawnote";
 import {
   bilanPeriode, colonnes, convertirAgenda, convertirCarnet, convertirCours, convertirDevoirs, convertirSemaine, documents, evolutionMoyenne, fusionner, lundiDe, marquerNouveautes, moyenneEstimee, reunirCarnet, valeur,
-  type Creneau, type Dossier, type Note,
+  type Creneau, type Dossier, type EvaluationCompetences, type Note,
 } from "../src/modele.ts";
+import { bilanCompetences, BAREME_PAR_DEFAUT, lettres, modifierBareme, noteConvertie } from "../src/conversion.ts";
 import { echelle } from "../src/courbe.ts";
 import { lireQr } from "../src/pronote.ts";
 import { modifierRegles, montant, periodesRecompensees, recompense, REGLES_PAR_DEFAUT } from "../src/recompenses.ts";
@@ -255,10 +256,10 @@ describe("récompenses", () => {
     const fin = +new Date(2026, 10, 30);
     const p = periode("T1", note(16), note(17.5, { matiere: "SVT > TP" }), note(9, { matiere: "EPS" }));
     const d = dossier({ calendrier: [{ nom: "T1", debut: 0, fin }], periodes: [p, periode("Année", note(16))] });
-    const b = recompense(d, p, { ...r, coefficients: { SVT: 2 } }, +new Date(2026, 10, 30, 18));
+    const b = recompense(d, p, { ...r, coefficients: { SVT: 2 } }, undefined, +new Date(2026, 10, 30, 18));
     expect(b.lignes.map((l) => [l.matiere, l.montant])).toEqual([["EPS", 0], ["MATHS", 2], ["SVT", 6]]);
     expect([b.total, b.definitive]).toEqual([8, false]);
-    expect(recompense(d, p, r, +new Date(2026, 11, 1)).definitive).toBe(true);
+    expect(recompense(d, p, r, undefined, +new Date(2026, 11, 1)).definitive).toBe(true);
     expect(periodesRecompensees(d).map((x) => x.nom)).toEqual(["T1"]);
   });
   it("refuse une saisie invalide sans modifier les règles par défaut", () => {
@@ -274,6 +275,70 @@ describe("récompenses", () => {
     const d = dossier({ periodes: [periode("T1", note(16), note(9, { matiere: "EPS" }))] });
     const nombre = (regles: typeof r) => VUES.recompenses.rendu(d, { ...f, regles }).split("data-calcul").length;
     expect(nombre({ ...r, seuil: 20, parPoint: 0 })).toBe(nombre(r));
-    expect(VUES.recompenses.rendu(dossier(), f)).toContain("Aucune note publiée");
+    expect(VUES.recompenses.rendu(dossier(), f)).toContain("Aucune note ni évaluation publiée");
+  });
+});
+
+describe("conversion des lettres", () => {
+  const b = BAREME_PAR_DEFAUT;
+  const evaluation = (matiere: string, notes: string, plus: Partial<EvaluationCompetences> = {}): EvaluationCompetences => ({
+    cle: matiere + notes, date: 0, matiere, intitule: "", periode: "T1",
+    competences: notes.split(" ").map((abrege) => ({ abrege, niveau: "", nom: "" })), ...plus,
+  });
+  const f = { periode: "", recherche: "", passes: false, carnet: "", courbe: false, semaine: 0, jour: 0, demo: false };
+  it("fait la moyenne des lettres, sans compter les absences ni les coefficients nuls", () => {
+    expect(noteConvertie(evaluation("M", "A+ A+ C C C"), b)).toBe(14);
+    expect(noteConvertie(evaluation("M", "A Abs"), b)).toBe(16);
+    expect(noteConvertie(evaluation("M", "Abs"), b)).toBeNull();
+    const competences = [{ abrege: "A+", niveau: "", nom: "", coef: 0 }, { abrege: "E", niveau: "", nom: "", coef: 2 }];
+    expect(noteConvertie(evaluation("M", "", { competences }), b)).toBe(4);
+  });
+  it("compte chaque évaluation une fois, selon son coefficient, et regroupe les sous-matières", () => {
+    const r = bilanCompetences([evaluation("FR > Oral", "E E"), evaluation("FR", "C C C C"), evaluation("EPS", "A+", { coef: 3 }), evaluation("EPS", "A"), evaluation("ART", "Abs")], b);
+    expect(r.matieres.map((m) => [m.matiere, m.moyenne])).toEqual([["ART", null], ["EPS", 19], ["FR", 7]]);
+    expect(r.generale).toBe(13);
+  });
+  it("modifie le barème : vide retire la lettre, hors de 0 à 20 est refusé", () => {
+    expect(noteConvertie(evaluation("M", "A E"), modifierBareme(b, "E", "")!)).toBe(16);
+    expect(modifierBareme(b, "A", "15,5")!.A).toBe(15.5);
+    for (const x of ["21", "-1", "abc"]) expect(modifierBareme(b, "A", x)).toBeNull();
+    expect(b.A).toBe(16);
+    expect(lettres(dossier({ evaluations: [evaluation("M", "A Nr")] }), b).map((x) => x.abrege)).toEqual(["A+", "A", "B", "C", "D", "E", "Nr"]);
+  });
+  it("récompense les lettres seulement dans les matières sans moyenne", () => {
+    const calendrier = [{ nom: "T1", debut: 0, fin: 1 }, { nom: "T2", debut: 2, fin: 3 }];
+    const d = dossier({
+      calendrier, periodes: [{ nom: "T1", notes: [note(16), note(null, { matiere: "SVT" })], moyennes: [], generale: null, classe: null }],
+      evaluations: [evaluation("EPS", "A+", { periode: "T2" }), evaluation("MATHS", "E"), evaluation("SVT", "A+"), evaluation("EPS", "A+ A")],
+    });
+    const [t1, t2] = periodesRecompensees(d);
+    expect([t1.nom, t2.nom]).toEqual(["T1", "T2"]);
+    expect(recompense(d, t1, REGLES_PAR_DEFAUT).lignes.map((l) => [l.matiere, l.moyenne, l.convertie, l.montant]))
+      .toEqual([["EPS", 18, true, 4], ["MATHS", 16, false, 2], ["SVT", 20, true, 6]]);
+    expect(recompense(d, t2, REGLES_PAR_DEFAUT, { "A+": 15 }).total).toBe(1);
+  });
+  it("garde le même nombre de calculs quel que soit le barème", async () => {
+    const { VUES } = await import("../src/vues.ts");
+    const d = dossier({ evaluations: [evaluation("M", "A E"), evaluation("EPS", "Abs")] });
+    const nombre = (bareme: typeof b) => VUES.notes.rendu(d, { ...f, bareme }).split("data-calcul").length;
+    expect(nombre({})).toBe(nombre(b));
+    expect(VUES.notes.rendu(d, { ...f, bareme: b })).toContain("≈ 10");
+  });
+});
+
+describe("filtre des documents", () => {
+  it("propose les matières, réunit l'agenda et accepte une matière disparue", async () => {
+    const { VUES } = await import("../src/vues.ts");
+    const fichier = (nom: string) => ({ cle: nom, nom, lien: false, url: "", session: 1, source: { type: "agenda" as const } });
+    const d = dossier({
+      devoirs: [{ ...devoir("a", 1), matiere: "SVT > TP", fichiers: [fichier("svt.pdf")] }, { ...devoir("b", 1), matiere: "MATHS", fichiers: [fichier("maths.pdf")] }],
+      agenda: [{ cle: "x", date: 0, fin: 0, journee: false, titre: "Réunion", description: "", precisions: [], fichiers: [fichier("plan.pdf")] }],
+    });
+    const rendu = (matiere: string) => VUES.documents.rendu(d, { periode: "", recherche: "", passes: false, carnet: "", courbe: false, semaine: 0, jour: 0, demo: false, matiere });
+    expect([...rendu("").matchAll(/data-rayon="([^"]*)"/g)].map((x) => x[1])).toEqual(["", "Agenda", "MATHS", "SVT"]);
+    expect(rendu("SVT")).toContain("svt.pdf");
+    expect(rendu("SVT")).not.toContain("maths.pdf");
+    expect(rendu("Agenda")).toContain("plan.pdf");
+    expect(rendu("LATIN")).toContain("maths.pdf");
   });
 });

@@ -91,7 +91,7 @@ export class Client {
 
       return marquerNouveautes(ancien, {
         version: 1, nom, classe: enfant.className ?? "", maj: Date.now(),
-        periodeCourante: enfant.tabs.get(TabLocation.Grades)?.defaultPeriod?.name ?? "",
+        periodeCourante: ongletResultats(enfant)?.defaultPeriod?.name ?? "",
         premiereSemaine: Math.min(de, ancien?.premiereSemaine ?? de),
         calendrier: calendrier(enfant),
         periodes,
@@ -274,9 +274,13 @@ export class Client {
   }
 }
 
+/** Onglet des notes ou, pour un établissement qui n'évalue que par compétences, celui des évaluations. */
+const ongletResultats = (enfant: UserResource) =>
+  [TabLocation.Grades, TabLocation.Evaluations].map((x) => enfant.tabs.get(x)).find((x) => x?.periods.length);
+
 /** Trimestres de l'élève, ou à défaut semestres, puis périodes propres à l'établissement hors années complètes. */
 function calendrier(enfant: UserResource): Terme[] {
-  const periodes = (enfant.tabs.get(TabLocation.Grades)?.periods ?? [])
+  const periodes = (ongletResultats(enfant)?.periods ?? [])
     .filter((p) => +p.endDate - +p.startDate < 200 * 86_400_000);
   const genre = [1, 2, 0].find((g) => periodes.some((p) => p.kind === g));
   return periodes.filter((p) => p.kind === genre)

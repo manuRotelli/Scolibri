@@ -15,9 +15,10 @@ export interface Note {
 }
 export interface Moyenne { matiere: string; eleve: number | null; classe: number | null }
 export interface Periode { nom: string; notes: Note[]; moyennes: Moyenne[]; generale: number | null; classe: number | null }
-export interface Competence { niveau: string; abrege: string; nom: string }
+/** Les coefficients sont absents des dossiers enregistrés avant la version 0.8.0 : ils valent alors 1. */
+export interface Competence { niveau: string; abrege: string; nom: string; coef?: number }
 export interface EvaluationCompetences {
-  cle: string; date: number; matiere: string; intitule: string; periode: string; competences: Competence[];
+  cle: string; date: number; matiere: string; intitule: string; periode: string; competences: Competence[]; coef?: number;
 }
 export interface Contenu { titre: string; description: string; fichiers: Fichier[] }
 export interface Cours { cle: string; date: number; semaine: number; matiere: string; professeurs: string[]; contenus: Contenu[] }
@@ -111,10 +112,10 @@ export function convertirPeriode(nom: string, o: GradesOverview, session: number
 
 export function convertirEvaluation(e: Evaluation, periode: string): EvaluationCompetences {
   const competences = [...e.skills].sort((a, b) => a.order - b.order)
-    .map((s) => ({ niveau: s.level, abrege: s.abbreviation, nom: s.itemName || s.domainName }));
+    .map((s) => ({ niveau: s.level, abrege: s.abbreviation, nom: s.itemName || s.domainName, coef: s.coefficient ?? 1 }));
   return {
     cle: cle("eval", +e.date, e.subject.name, e.name, competences.map((c) => c.abrege).join(",")),
-    date: +e.date, matiere: e.subject.name, intitule: e.name, periode, competences,
+    date: +e.date, matiere: e.subject.name, intitule: e.name, periode, competences, coef: e.coefficient ?? 1,
   };
 }
 
@@ -324,6 +325,17 @@ export function moyenneEstimee(notes: Note[]): number | null {
 /** « MATHÉMATIQUES > Écrit » appartient à la matière « MATHÉMATIQUES ». */
 export const matierePrincipale = (matiere: string) => matiere.split(" > ")[0];
 
+/** Périodes ayant des notes ou des évaluations : celles du calendrier dans l'ordre, puis les autres. */
+export function nomsPeriodes(d: Dossier): string[] {
+  const rang = (nom: string) => {
+    const i = (d.calendrier ?? []).findIndex((t) => t.nom === nom);
+    return i < 0 ? Infinity : i;
+  };
+  // Les évaluations vont de la plus récente à la plus ancienne.
+  const noms = [...new Set([...d.periodes.map((p) => p.nom), ...d.evaluations.map((x) => x.periode).reverse()])];
+  return noms.sort((a, b) => rang(a) === rang(b) ? 0 : rang(a) - rang(b));
+}
+
 export interface BilanMatiere { matiere: string; notes: Note[]; moyenne: number | null; estimee: boolean; classe: number | null }
 
 export function bilanPeriode(p: Periode): { matieres: BilanMatiere[]; generale: number | null; estimee: boolean } {
@@ -368,6 +380,9 @@ export function evolutionMoyenne(d: Dossier): SegmentMoyenne[] {
 }
 
 export interface Document { fichier: Fichier; matiere: string; date: number; origine: string }
+
+/** Filtre dont relève un document ; l'agenda n'a pas de matière, seulement des titres d'évènements. */
+export const rayon = (x: Document) => x.origine === "Agenda" ? "Agenda" : matierePrincipale(x.matiere);
 
 /** Tous les fichiers, du plus récent au plus ancien, un seul par nom et par matière. */
 export function documents(d: Dossier): Document[] {

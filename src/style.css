@@ -203,3 +203,8 @@ input[aria-invalid="true"] { border-color: var(--alerte); }
   .recompense { flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1rem; }
   .recompense > div { flex-basis: 100%; }
 }
+
+.matieres button { min-height: 36px; padding: 0.2rem 0.7rem; font-size: 0.88rem; }
+#recherche + .matieres { margin-top: 0.8rem; }
+.reglages .lettres { margin-top: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.evaluation small span { white-space: nowrap; }

@@ -1,12 +1,13 @@
 import DOMPurify from "dompurify";
+import { bilanCompetences, BAREME_PAR_DEFAUT, lettres, noteConvertie, type Bareme } from "./conversion.ts";
 import {
-  bilanPeriode, colonnes, documents, evolutionMoyenne, lundiDe, matierePrincipale,
+  bilanPeriode, colonnes, documents, evolutionMoyenne, lundiDe, matierePrincipale, nomsPeriodes, rayon,
   type Cours, type Creneau, type Devoir, type Dossier, type EntreeCarnet, type EvaluationCompetences, type Evenement, type Fichier, type Note, type Valeur,
 } from "./modele.ts";
 import { montant, periodesRecompensees, recompense, REGLES_PAR_DEFAUT, type ReglageRecompense, type ReglesRecompense } from "./recompenses.ts";
 
 export type Onglet = "accueil" | "notes" | "emploi" | "cours" | "travail" | "agenda" | "carnet" | "documents" | "recompenses";
-export interface Filtres { periode: string; recherche: string; passes: boolean; carnet: string; courbe: boolean; semaine: number; jour: number; demo: boolean; regles?: ReglesRecompense; etablissement?: string }
+export interface Filtres { periode: string; recherche: string; passes: boolean; carnet: string; courbe: boolean; semaine: number; jour: number; demo: boolean; regles?: ReglesRecompense; etablissement?: string; matiere?: string; conversion?: boolean; bareme?: Bareme }
 
 const ENTITES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const e = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITES[c]);
@@ -98,10 +99,12 @@ const ligneNote = (d: Dossier, avecMatiere: boolean) => (n: Note) => {
 };
 
 const NIVEAUX: Record<string, string> = { "A+": "tb", A: "b", C: "f", E: "i" };
-const ligneEvaluation = (d: Dossier, avecMatiere: boolean) => (x: EvaluationCompetences) => `
+/** Moyenne tirée des lettres, toujours approchée. */
+const approchee = (n: number | null) => n === null ? "–" : `≈ ${nombre(n)}`;
+const ligneEvaluation = (d: Dossier, avecMatiere: boolean, bareme = BAREME_PAR_DEFAUT) => (x: EvaluationCompetences) => `
   <details class="ligne evaluation">
     <summary><div><strong>${avecMatiere ? `${e(matierePrincipale(x.matiere))} – ` : ""}${e(x.intitule || "Évaluation")}</strong>${pastille(d, x.cle)}
-      <small>${e(new Date(x.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }))}</small></div>
+      <small>${e(new Date(x.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }))} · <span data-calcul>${approchee(noteConvertie(x, bareme))}</span>/20</small></div>
       <span class="niveaux">${x.competences.map((c) => `<span class="niveau ${NIVEAUX[c.abrege] ?? ""}" title="${e(c.niveau)}">${e(c.abrege || "–")}</span>`).join("")}</span>
     </summary>
     <ul>${x.competences.map((c) => `<li>${e(c.nom)} : <strong>${e(c.niveau || c.abrege)}</strong></li>`).join("")}</ul>
@@ -122,18 +125,17 @@ function accueil(d: Dossier, f: Filtres): string {
       <div><h2 class="titre">Travail à venir</h2>${aVenir.length ? parJour(aVenir, carteDevoir(d)) : vide("Rien de prévu pour le moment.")}</div>
       <div>
         ${notes.length ? `<h2 class="titre">Dernières notes</h2><div class="carte">${notes.map(ligneNote(d, true)).join("")}</div>` : ""}
-        ${evaluations.length ? `<h2 class="titre">Dernières évaluations</h2><div class="carte">${evaluations.map(ligneEvaluation(d, true)).join("")}</div>` : ""}
+        ${evaluations.length ? `<h2 class="titre">Dernières évaluations</h2><div class="carte">${evaluations.map(ligneEvaluation(d, true, f.bareme)).join("")}</div>` : ""}
         ${notes.length || evaluations.length ? "" : `<h2 class="titre">Résultats</h2>${vide("Aucune note ni évaluation publiée.")}`}
       </div>
     </div>`;
 }
 
 export function periodeAffichee(d: Dossier, choisie: string): string {
-  const noms = periodesDisponibles(d);
+  const noms = nomsPeriodes(d);
   if (noms.includes(choisie)) return choisie;
   return noms.includes(d.periodeCourante) ? d.periodeCourante : noms[noms.length - 1] ?? "";
 }
-const periodesDisponibles = (d: Dossier) => [...new Set([...d.periodes.map((p) => p.nom), ...d.evaluations.map((x) => x.periode)])];
 
 function carteEvolution(d: Dossier, ouverte: boolean): string {
   const segments = evolutionMoyenne(d);
@@ -147,12 +149,21 @@ function carteEvolution(d: Dossier, ouverte: boolean): string {
   </details>`;
 }
 
+function carteConversion(d: Dossier, bareme: Bareme, ouverte: boolean): string {
+  return `<details class="carte evolution reglages" id="conversion" ${ouverte ? "open" : ""}><summary><h2>Conversion des lettres en points</h2></summary>
+    <small>Points sur 20 donnés à chaque lettre pour ${e(d.nom)}. Un champ vide n'est pas compté. Cette conversion est propre à Scolibri : elle n'a rien d'officiel.</small>
+    <div class="champs lettres">${lettres(d, bareme).map(({ abrege, niveau }) =>
+      `<label><span><strong>${e(abrege)}</strong> ${e(niveau)}</span><input type="number" inputmode="decimal" min="0" max="20" step="any" placeholder="Non compté" data-lettre="${e(abrege)}" value="${bareme[abrege] ?? ""}" /></label>`).join("")}</div>
+    <button class="secondaire" data-action="bareme-defaut">Rétablir le barème proposé</button></details>`;
+}
+
+/** Les éléments « data-calcul » suivent la même règle que dans les récompenses. */
 function notes(d: Dossier, f: Filtres): string {
   const nom = periodeAffichee(d, f.periode);
   if (!nom) return vide("Aucune note ni évaluation publiée.");
   const periode = d.periodes.find((p) => p.nom === nom);
   const evaluations = d.evaluations.filter((x) => x.periode === nom);
-  const choix = `<div class="choix" role="group" aria-label="Période">${periodesDisponibles(d).map((p) =>
+  const choix = `<div class="choix" role="group" aria-label="Période">${nomsPeriodes(d).map((p) =>
     `<button data-periode="${e(p)}" aria-pressed="${p === nom}">${e(p)}</button>`).join("")}</div>`;
 
   let contenu = "";
@@ -167,9 +178,15 @@ function notes(d: Dossier, f: Filtres): string {
         ${m.notes.map(ligneNote(d, false)).join("")}</article>`).join("")}`;
   }
   if (evaluations.length) {
-    const matieres = [...new Set(evaluations.map((x) => matierePrincipale(x.matiere)))].sort((a, b) => a.localeCompare(b, "fr"));
-    contenu += `${periode ? `<h2 class="titre">Compétences</h2>` : ""}${matieres.map((m) => `<article class="carte"><header><h3>${e(m)}</h3></header>
-      ${evaluations.filter((x) => matierePrincipale(x.matiere) === m).map(ligneEvaluation(d, false)).join("")}</article>`).join("")}`;
+    const bareme = f.bareme ?? BAREME_PAR_DEFAUT;
+    const b = bilanCompetences(evaluations, bareme);
+    contenu += `${periode ? `<h2 class="titre">Compétences</h2>` : `
+      <div class="carte synthese"><div><strong>Moyenne générale estimée</strong>
+        <small>Calculée par Scolibri en convertissant les lettres en points. Chaque matière compte autant.</small></div>
+        <span class="note"><span data-calcul>${b.generale === null ? "–" : nombre(b.generale)}</span><small>/20</small></span></div>`}
+      ${carteConversion(d, bareme, Boolean(f.conversion))}
+      ${b.matieres.map((m) => `<article class="carte"><header><h3>${e(m.matiere)}</h3><span class="moyenne" data-calcul>${approchee(m.moyenne)}</span></header>
+      ${m.evaluations.map(ligneEvaluation(d, false, bareme)).join("")}</article>`).join("")}`;
   }
   return carteEvolution(d, f.courbe) + choix + contenu;
 }
@@ -321,8 +338,15 @@ function carnet(d: Dossier, f: Filtres): string {
 }
 
 function tousDocuments(d: Dossier, f: Filtres): string {
-  const liste = documents(d).filter((x) => correspond(f.recherche, x.matiere, x.fichier.nom));
+  const tous = documents(d);
+  const rayons = [...new Set(tous.map(rayon))].sort((a, b) => a.localeCompare(b, "fr"));
+  const choisi = f.matiere && rayons.includes(f.matiere) ? f.matiere : "";
+  const trouves = tous.filter((x) => correspond(f.recherche, x.matiere, x.fichier.nom));
+  const dans = (r: string) => r ? trouves.filter((x) => rayon(x) === r) : trouves;
+  const liste = dans(choisi);
   return champ(f, "Matière, nom du fichier…")
+    + (rayons.length > 1 ? `<div class="choix matieres" role="group" aria-label="Matière">${["", ...rayons].map((r) =>
+      `<button data-rayon="${e(r)}" aria-pressed="${r === choisi}">${e(r || "Toutes")} (${dans(r).length})</button>`).join("")}</div>` : "")
     + (liste.length ? `<div class="carte">${liste.map((x) => `<div class="ligne"><div>${boutonFichier(x.fichier)}
       <small>${e(matierePrincipale(x.matiere))} · ${e(x.origine)} · ${e(new Date(x.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }))}</small></div></div>`).join("")}</div>`
       : vide("Aucun document trouvé."))
@@ -343,18 +367,18 @@ function recompenses(d: Dossier, f: Filtres): string {
 
   const periodes = periodesRecompensees(d);
   const periode = periodes.find((p) => p.nom === f.periode) ?? periodes.find((p) => p.nom === d.periodeCourante) ?? periodes[periodes.length - 1];
-  if (!periode) return regles + vide("Aucune note publiée : la récompense sera calculée dès les premières moyennes.");
-  const b = recompense(d, periode, r);
+  if (!periode) return regles + vide("Aucune note ni évaluation publiée : la récompense sera calculée dès les premières moyennes.");
+  const b = recompense(d, periode, r, f.bareme);
   const estimee = b.lignes.some((l) => l.estimee && l.moyenne !== null);
   return `<div class="choix" role="group" aria-label="Période">${periodes.map((p) =>
       `<button data-periode="${e(p.nom)}" aria-pressed="${p === periode}">${e(p.nom)}</button>`).join("")}</div>
     <div class="carte synthese"><div><strong>Récompense ${b.definitive ? "définitive" : "provisoire"}</strong>
-      <small>${b.definitive ? "La période est terminée." : "Le montant peut changer jusqu'à la fin de la période."}${estimee ? " Les moyennes marquées ≈ sont estimées par Scolibri." : ""}</small></div>
+      <small>${b.definitive ? "La période est terminée." : "Le montant peut changer jusqu'à la fin de la période."}${estimee ? " Les moyennes marquées ≈ sont estimées par Scolibri." : ""}${b.lignes.some((l) => l.convertie) ? " Sans notes, les lettres sont converties selon le barème de la rubrique Résultats." : ""}</small></div>
       <span class="note" data-calcul>${euros(b.total)}</span></div>
     ${regles}
     <div class="carte"><h2>Par matière</h2><small>Le coefficient multiplie les points au-dessus du seuil, pas le montant au seuil.</small>
       ${b.lignes.map((l) => `<div class="ligne recompense"><div><strong>${e(l.matiere)}</strong>
-        <small>Moyenne ${l.moyenne === null ? "–" : `${l.estimee ? "≈ " : ""}${nombre(l.moyenne)}`}</small></div>
+        <small>Moyenne ${l.moyenne === null ? "–" : `${l.estimee ? "≈ " : ""}${nombre(l.moyenne)}`}${l.convertie ? " · lettres converties" : ""}</small></div>
         <label>Coef.<input type="number" inputmode="decimal" min="0" max="100" step="any" data-matiere="${e(l.matiere)}" value="${l.coef}" aria-label="Coefficient de récompense, ${e(l.matiere)}" /></label>
         <span class="note" data-calcul>${euros(l.montant)}</span></div>`).join("")}</div>`;
 }
