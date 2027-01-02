@@ -84,9 +84,10 @@ export class Pronote {
     });
   }
 
-  connexionJeton(jeton: JetonEnregistre): Promise<RefreshInformation> {
+  /** Jeton d'une connexion précédente, ou remis par la page de connexion de l'ENT. */
+  connexionJeton(jeton: Omit<JetonEnregistre, "kind" | "navigatorIdentifier"> & Partial<JetonEnregistre>): Promise<RefreshInformation> {
     this.secret = jeton.token;
-    return loginToken(this.session, { ...jeton });
+    return loginToken(this.session, { ...jeton, kind: jeton.kind ?? AccountKind.PARENT });
   }
 
   async connexionQr(qr: QrPronote, pin: string, deviceUUID: string): Promise<RefreshInformation> {

@@ -66,3 +66,10 @@ it("calcule la même adresse de fichier que Pawnote", async () => {
   const fichier = cours.flatMap((c) => c.contents.flatMap((x) => x.files)).find((f) => f.kind === 1)!;
   expect(p.adresseFichier(fichier.id, fichier.name)).toBe(fichier.url);
 }, 60_000);
+
+it("refuse le jeton d'un autre appareil sans rien enregistrer", async () => {
+  const ecrits: string[] = [];
+  const c = new Client(transport, { ...coffre, ecrire: async (v) => { ecrits.push(v); } }, async () => null);
+  await expect(c.connecterJeton(`${DEMO.url}/parent.html`, DEMO.identifiant, "jeton-inconnu", crypto.randomUUID())).rejects.toThrow();
+  expect(ecrits).toEqual([]);
+}, 60_000);

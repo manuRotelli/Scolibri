@@ -40,6 +40,15 @@ export class Client {
     });
   }
 
+  /** Première connexion avec le jeton obtenu sur la page de l'ENT ou de Pronote, pour cet appareil. */
+  connecterJeton(url: string, username: string, token: string, deviceUUID: string): Promise<void> {
+    return this.enSerie(async () => {
+      this.demo = false;
+      const p = new Pronote(this.transport);
+      await this.finaliser(p, deviceUUID, () => p.connexionJeton({ url, username, token, deviceUUID }));
+    });
+  }
+
   enfants(): Promise<Array<{ nom: string; classe: string }>> {
     return this.avecSession(async (s) => s.user.resources.map((r) => ({ nom: r.name, classe: r.className ?? "" })));
   }

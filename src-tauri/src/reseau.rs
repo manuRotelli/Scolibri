@@ -35,7 +35,7 @@ fn agent() -> &'static Agent {
 
 /// Seuls sont joignables les serveurs Pronote hébergés par Index Éducation et les deux services
 /// de la recherche d'établissement, limités à leur page.
-fn url_autorisee(url: &str) -> bool {
+pub fn url_autorisee(url: &str) -> bool {
     url.parse::<Uri>().is_ok_and(|u| {
         u.scheme_str() == Some("https")
             && u.port().is_none()

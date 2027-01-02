@@ -28,6 +28,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Page de connexion de l'ENT ou de Pronote, sans accès à l'application. -->
+        <activity
+            android:name=".ConnexionActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

@@ -1,4 +1,5 @@
 mod coffre;
+mod connexion;
 #[cfg(windows)]
 mod migration;
 mod reseau;
@@ -20,9 +21,13 @@ pub fn run() {
         }
     }));
 
+    #[cfg(target_os = "android")]
+    let app = app.plugin(connexion::plugin());
+
     app.plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             reseau::requete,
+            connexion::connexion_ent,
             coffre::coffre_lire,
             coffre::coffre_ecrire,
             coffre::coffre_effacer

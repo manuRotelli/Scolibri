@@ -16,6 +16,10 @@ export const coffre: Coffre = {
   effacer: () => invoke("coffre_effacer"),
 };
 
+/** Ouvre la page de connexion de l'ENT ou de Pronote ; rien si l'utilisateur la referme. */
+export const demanderAcces = (url: string, appareil: string) =>
+  invoke<{ login: string; jeton: string } | null>("connexion_ent", { url, appareil });
+
 export async function ouvrir(url: string): Promise<void> {
   if (!/^(https?|mailto):/i.test(url)) throw new Error("Ce lien ne peut pas être ouvert.");
   await openUrl(url);

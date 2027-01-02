@@ -5,7 +5,7 @@ import { BAREME_PAR_DEFAUT, modifierBareme } from "./conversion.ts";
 import { dessinerCourbe } from "./courbe.ts";
 import { evolutionMoyenne, type Dossier, type Fichier } from "./modele.ts";
 import {
-  coffre, effacerEtat, enregistrerEtablissement, enregistrerEtat, lireEtablissement, lireEtat, lireImageQr, ouvrir, transport,
+  coffre, demanderAcces, effacerEtat, enregistrerEtablissement, enregistrerEtat, lireEtablissement, lireEtat, lireImageQr, ouvrir, transport,
   type EtablissementChoisi, type Etat,
 } from "./plateforme.ts";
 import { ConnexionRefusee, lireQr, type QrPronote } from "./pronote.ts";
@@ -77,16 +77,20 @@ function afficherConnexion(): void {
           <input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required ${occupe ? "disabled" : ""} /></label>
         <div class="actions"><button type="button" class="secondaire" data-action="autre-qr" ${occupe ? "disabled" : ""}>Autre QR code</button>
           <button ${occupe ? "disabled" : ""}>${occupe ? "Connexion…" : "Se connecter"}</button></div></form>`
-      : `<div class="carte">
-        <ol><li>Sur un ordinateur, ouvrez Pronote${etablissement.url ? ` : ${etablissement.nom ? `<strong>${e(etablissement.nom)}</strong> ` : ""}${lienEtablissement(etablissement.url)}` : " depuis l'ENT, ou cherchez son adresse"}.
-            <div class="aides"><button type="button" class="secondaire" data-action="etablissement" ${occupe ? "disabled" : ""}>${etablissement.url ? "Changer d'établissement" : "Trouver mon établissement"}</button>${ANDROID && etablissement.url ? `
-              <button type="button" class="secondaire" data-action="copier-adresse">Copier l'adresse</button>` : ""}</div></li>
+      : `<section class="carte"><h2>Avec vos identifiants</h2>
+        <p>${etablissement.url ? `${etablissement.nom ? `<strong>${e(etablissement.nom)}</strong> ` : ""}${lienEtablissement(etablissement.url)}` : "Indiquez d'abord l'établissement de votre enfant."}</p>
+        <div class="aides"><button type="button" ${etablissement.url ? `class="secondaire"` : ""} data-action="etablissement" ${occupe ? "disabled" : ""}>${etablissement.url ? "Changer d'établissement" : "Trouver mon établissement"}</button></div>
+        ${etablissement.url ? `<button type="button" class="principal" data-action="ent" ${occupe ? "disabled" : ""}>${occupe ? "Connexion en cours…" : "Se connecter avec l'ENT ou Pronote"}</button>
+        <small>La page habituelle de votre ENT, d'ÉduConnect ou de Pronote s'ouvre. Scolibri ne lit pas votre mot de passe. Si l'ENT affiche son accueil, cliquez-y sur Pronote.</small>` : ""}</section>
+      <section class="carte"><h2>Avec un QR code</h2>
+        <ol><li>Sur un ordinateur, ouvrez Pronote${etablissement.url ? ` : ${etablissement.nom ? `<strong>${e(etablissement.nom)}</strong> ` : ""}${lienEtablissement(etablissement.url)}` : " depuis l'ENT, ou cherchez son adresse ci-dessus"}.${ANDROID && etablissement.url ? `
+            <div class="aides"><button type="button" class="secondaire" data-action="copier-adresse">Copier l'adresse</button></div>` : ""}</li>
           <li>En haut de la page, cliquez sur l'icône de QR code près de votre nom et choisissez un code à 4 chiffres.
             <div class="aides"><button type="button" class="secondaire" data-action="aide-qr">Où trouver le QR code ?</button></div></li>
           <li>${ANDROID ? "Photographiez le QR code affiché à l'écran, bien de face." : "Faites une capture du QR code, puis ajoutez-la ici."}</li></ol>
         ${ANDROID ? `<label class="depot"><input type="file" accept="image/*" capture="environment" data-image ${occupe ? "disabled" : ""} /><strong>${occupe ? "Un instant…" : "Photographier le QR code"}</strong></label>` : ""}
         <label class="depot" id="depot"><input type="file" accept="image/*" data-image ${occupe ? "disabled" : ""} />
-          <strong>${occupe ? "Un instant…" : "Choisir l'image du QR code"}</strong>${ANDROID ? "<small>Si vous avez déjà une photo ou une capture.</small>" : "<small>Vous pouvez aussi la déposer ou la coller ici (Ctrl + V).</small>"}</label></div>
+          <strong>${occupe ? "Un instant…" : "Choisir l'image du QR code"}</strong>${ANDROID ? "<small>Si vous avez déjà une photo ou une capture.</small>" : "<small>Vous pouvez aussi la déposer ou la coller ici (Ctrl + V).</small>"}</label></section>
         <button class="lien" data-action="demo" ${occupe ? "disabled" : ""}>Essayer avec le site de démonstration</button>`}
     <small>Votre accès reste sur cet appareil, dans le stockage sécurisé du système.</small></main>`;
   app.querySelector<HTMLInputElement>("input[name=pin]")?.focus();
@@ -114,6 +118,23 @@ async function connecterQr(code: QrPronote, pin: string): Promise<void> {
   // Le QR code fait foi : il corrige un mauvais choix d'établissement.
   const url = adresseParents(code.url);
   if (url && url.toLowerCase() !== etablissement.url.toLowerCase()) await retenirEtablissement({ nom: "", url });
+}
+
+/** Connexion sur la page de l'ENT ou de Pronote, dans une fenêtre à part. */
+async function connecterEnt(): Promise<void> {
+  const { url } = etablissement;
+  if (occupe || !url) return;
+  occupe = true;
+  erreur = "";
+  afficherConnexion();
+  const appareil = crypto.randomUUID();
+  let acces: Awaited<ReturnType<typeof demanderAcces>> = null;
+  try { acces = await demanderAcces(url, appareil); }
+  catch (x) { erreur = message(x); }
+  finally { occupe = false; }
+  if (!acces) return afficherConnexion();
+  const { login, jeton } = acces;
+  await connecter(() => client.connecterJeton(url, login, jeton, appareil), false);
 }
 
 async function recevoirImage(image: Blob): Promise<void> {
@@ -315,7 +336,7 @@ async function ouvrirFichier(cle: string): Promise<void> {
 
 async function deconnecter(): Promise<void> {
   const d = document.createElement("dialog");
-  d.innerHTML = `<form method="dialog"><h2>Se déconnecter ?</h2><p>Les données enregistrées sur cet appareil, y compris les règles de récompense et le barème des lettres, seront effacées. Il faudra un nouveau QR code pour revenir.</p>
+  d.innerHTML = `<form method="dialog"><h2>Se déconnecter ?</h2><p>Les données enregistrées sur cet appareil, y compris les règles de récompense et le barème des lettres, seront effacées. Il faudra vous connecter de nouveau pour revenir.</p>
     <div class="actions"><button value="non" class="secondaire">Annuler</button><button value="oui">Se déconnecter</button></div></form>`;
   document.body.append(d);
   d.showModal();
@@ -366,6 +387,7 @@ document.addEventListener("click", (ev) => {
   else if (action === "deconnexion") { fermerMenu(); void deconnecter(); }
   else if (action === "autre-qr") { qr = undefined; erreur = ""; afficherConnexion(); }
   else if (action === "etablissement") void chercherEtablissement();
+  else if (action === "ent") void connecterEnt();
   else if (action === "copier-adresse") void copierAdresse();
   else if (action === "aide-qr") expliquerQr(etablissement.url, ANDROID);
   else if (action === "demo") void connecter(async () => { client.demo = true; }, true);

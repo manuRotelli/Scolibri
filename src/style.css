@@ -95,6 +95,8 @@ summary { display: flex; justify-content: space-between; align-items: center; ga
 
 .connexion { max-width: 480px; margin: 8vh auto; padding: 1rem; display: grid; gap: 1rem; }
 .connexion h1 { margin: 0; color: var(--accent); }
+.connexion h2 { margin: 0 0 0.5rem; }
+.connexion .principal { width: 100%; margin-bottom: 0.5rem; }
 .connexion ol { margin: 0 0 1rem; padding-left: 1.2rem; }
 .connexion li { margin-bottom: 0.4rem; }
 .depot { position: relative; display: grid; gap: 0.2rem; padding: 1.4rem; text-align: center; border: 2px dashed var(--accent); border-radius: 12px; cursor: pointer; }
